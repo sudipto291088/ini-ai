@@ -6,7 +6,7 @@ def test_answer_math():
     assert answer_markdown("\\[" + formula + "\\]") == "$$\n" + formula + "\n$$"
     assert answer_markdown(r"Use \(\bar X\) here.") == r"Use $\bar X$ here."
     code = "```python\nprint(r'\\(x\\)')\n```\n\n`\\[a\\]` and $2 or $3"
-    assert answer_markdown(code) == code
+    assert answer_markdown(code) == code.replace("$", r"\$")
     assert answer_markdown("**Result**\n\n$$\nx=y\n$$") == "**Result**\n\n$$\nx=y\n$$"
 
 

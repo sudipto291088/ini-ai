@@ -5,14 +5,17 @@ from typing import Any, Dict, List, Optional
 
 import streamlit as st
 
+FCE_COMPONENT_VERSION = 5
 
 _FCE_COMPONENT = st.components.v2.component(
-    "ini_first_conversation_experience_v3",
+    "ini_first_conversation_experience_v5",
     html='<div id="ini-fce-root" aria-live="polite"></div>',
     css="""
     #ini-fce-root { font-family: Aptos, "Segoe UI", system-ui, sans-serif; }
-    .ini-fce-overlay { position: absolute; inset: 0; width: 100%; height: 100%; display: grid; place-items: center; padding: 28px; box-sizing: border-box; background: rgba(16, 24, 40, .30); backdrop-filter: blur(4px); z-index: 1; opacity: 0; transition: opacity 420ms ease; pointer-events: none; }
-    .ini-fce-overlay.is-visible { opacity: 1; pointer-events: auto; }
+    .ini-fce-overlay { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; display: none; place-items: center; padding: 28px; box-sizing: border-box; background: transparent; }
+    .ini-fce-overlay[open] { display: grid; animation: ini-fce-appear 420ms ease; }
+    .ini-fce-overlay::backdrop { background: rgba(16, 24, 40, .30); backdrop-filter: blur(4px); }
+    @keyframes ini-fce-appear { from { opacity: 0; } to { opacity: 1; } }
     .ini-fce-panel { position: relative; width: min(60vw, 810px); max-height: min(82vh, 790px); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(226,232,240,.62); border-radius: 28px; background: rgba(255,255,255,.978); color: #1b2432; box-shadow: 0 30px 84px rgba(15,23,42,.15), 0 5px 18px rgba(15,23,42,.06); }
     .ini-fce-close { position: absolute; top: 18px; right: 18px; z-index: 2; width: 34px; height: 34px; border: 1px solid rgba(226,232,240,.62); border-radius: 50%; background: rgba(255,255,255,.82); color: #7a8492; box-shadow: 0 5px 16px rgba(15,23,42,.07); font: 400 21px/1 Aptos, "Segoe UI", sans-serif; cursor: pointer; backdrop-filter: blur(8px); }
     .ini-fce-close:hover, .ini-fce-close:focus-visible { border-color: rgba(203,210,220,.82); color: #17211f; outline: 2px solid rgba(245,27,63,.15); outline-offset: 2px; }
@@ -92,22 +95,13 @@ _FCE_COMPONENT = st.components.v2.component(
     .ini-fce-footer-slot { flex: 0 0 auto; }
     .ini-fce-overlay.is-mobile .ini-fce-panel { height: calc(100% - 20px); }
     @media (max-width: 640px) { .ini-fce-panel { width: calc(100% - 20px); height: calc(100% - 20px); max-height: calc(100% - 20px); } }
-    @media (prefers-reduced-motion: reduce) { .ini-fce-overlay { transition: none; } .ini-fce-body { scroll-behavior: auto; } .ini-fce-caret, .ini-fce-speaker-icon { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .ini-fce-overlay[open] { animation: none; } .ini-fce-body { scroll-behavior: auto; } .ini-fce-caret, .ini-fce-speaker-icon { animation: none; } }
     """,
     js="""
     export default function (component) {
       const { parentElement, data, setTriggerValue } = component;
       const root = parentElement.querySelector('#ini-fce-root');
       if (!root) return;
-      const host = root.getRootNode().host;
-      const collapseHost = () => Object.assign(host.style, {
-        position: 'fixed',
-        inset: 'auto',
-        width: '0',
-        height: '0',
-        zIndex: '-1',
-        pointerEvents: 'none',
-      });
 
       const visitorScope = String(data.visitor_id || 'anonymous').replace(/[^A-Za-z0-9_-]/g, '');
       const legacySeenStorageKey = `ini_fce_seen:${visitorScope}`;
@@ -117,53 +111,13 @@ _FCE_COMPONENT = st.components.v2.component(
       }
       if (localStorage.getItem(seenStorageKey) === '1' && !data.force_open) {
         root.innerHTML = '';
-        collapseHost();
         return;
       }
 
-      const originalHostStyle = host.getAttribute('style');
       const hasCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
       const physicalShortSide = Math.min(window.screen?.width || Infinity, window.screen?.height || Infinity);
       const isMobileViewport = window.matchMedia('(max-width: 720px)').matches
         || (hasCoarsePointer && physicalShortSide <= 720);
-      const syncHostToViewport = () => {
-        const viewport = window.visualViewport;
-        if (isMobileViewport && viewport) {
-          Object.assign(host.style, {
-            position: 'fixed',
-            inset: 'auto',
-            left: `${viewport.offsetLeft}px`,
-            top: `${viewport.offsetTop}px`,
-            width: `${viewport.width}px`,
-            height: `${viewport.height}px`,
-            zIndex: '2147483000',
-            pointerEvents: 'auto',
-          });
-          return;
-        }
-        Object.assign(host.style, {
-          position: 'fixed',
-          inset: '0',
-          width: 'auto',
-          height: 'auto',
-          zIndex: '2147483000',
-          pointerEvents: 'auto',
-        });
-        // A transformed Streamlit ancestor can make `position: fixed`
-        // relative to the main-content lane. Measure that real offset and
-        // expand the host back to the physical viewport, including sidebar.
-        const leftGap = Math.max(0, host.getBoundingClientRect().left);
-        if (leftGap > 0) {
-          Object.assign(host.style, {
-            left: `${-leftGap}px`,
-            right: 'auto',
-            width: `calc(100% + ${leftGap}px)`,
-          });
-        }
-      };
-      syncHostToViewport();
-      window.visualViewport?.addEventListener('resize', syncHostToViewport);
-      window.visualViewport?.addEventListener('scroll', syncHostToViewport);
 
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const flowStorageKey = `ini_fce_active_flow:${visitorScope}`;
@@ -207,9 +161,10 @@ _FCE_COMPONENT = st.components.v2.component(
         .reduce((elapsed, message) => elapsed + (message.text.length * 27) + 3000, 0);
 
       const finish = (action) => {
+        clearTimeout(state.timer);
         localStorage.setItem(seenStorageKey, '1');
+        root.querySelector('.ini-fce-overlay[open]')?.close();
         root.innerHTML = '';
-        collapseHost();
         sessionStorage.removeItem(flowStorageKey);
         // Navigation is a one-shot event, never persistent component state.
         setTriggerValue('action', action);
@@ -229,6 +184,14 @@ _FCE_COMPONENT = st.components.v2.component(
 
       const render = () => {
         clearTimeout(state.timer);
+        // Wait for an active modal or loading animation.
+        if (document.documentElement.hasAttribute('data-ini-opening-splash') ||
+            document.documentElement.hasAttribute('data-ini-private-modal')) {
+          state.visibleAt = Math.max(state.visibleAt, Date.now());
+          if (state.view === 'intro') state.startedAt = Math.max(state.startedAt, state.visibleAt + 500);
+          state.timer = setTimeout(render, 50);
+          return;
+        }
         if (state.hold) {
           state.timer = setTimeout(render, 50);
           return;
@@ -250,17 +213,19 @@ _FCE_COMPONENT = st.components.v2.component(
         const footer = end ? '' : `<footer class="ini-fce-footer">${all ? '<div></div>' : `<div class="ini-fce-controls">${canGoBack ? '<button class="ini-fce-button" type="button" data-action="back">Previous</button>' : ''}<button class="ini-fce-button" type="button" data-action="skip">Skip Introduction</button><button class="ini-fce-button" type="button" data-action="show-all">Show Everything</button></div>`}<button class="ini-fce-button" type="button" data-action="skip-end">Skip to End</button></footer>`;
         const mobileClass = isMobileViewport ? ' is-mobile' : '';
         if (!root.querySelector('.ini-fce-overlay')) {
-          root.innerHTML = `<section class="ini-fce-overlay" role="dialog" aria-modal="true" aria-label="Welcome to InI.ai"><div class="ini-fce-panel"><button class="ini-fce-close" type="button" aria-label="Close First Conversation Experience" data-action="close">×</button><main class="ini-fce-body"><div class="ini-fce-transcript"><img class="ini-fce-speaker-icon" src="${escapeHtml(data.icon_data)}" alt="Mukut"><div class="ini-fce-content"></div></div></main><div class="ini-fce-footer-slot"></div></div></section>`;
+          root.innerHTML = `<dialog class="ini-fce-overlay${mobileClass}" aria-label="Welcome to InI.ai"><div class="ini-fce-panel"><button class="ini-fce-close" type="button" aria-label="Close First Conversation Experience" data-action="close" autofocus>×</button><main class="ini-fce-body"><div class="ini-fce-transcript"><img class="ini-fce-speaker-icon" src="${escapeHtml(data.icon_data)}" alt="Mukut"><div class="ini-fce-content"></div></div></main><div class="ini-fce-footer-slot"></div></div></dialog>`;
         }
         const overlay = root.querySelector('.ini-fce-overlay');
-        overlay.className = `ini-fce-overlay${mobileClass}${Date.now() >= state.visibleAt ? ' is-visible' : ''}`;
-        overlay.removeAttribute('style');
         root.querySelector('.ini-fce-content').innerHTML = content;
         root.querySelector('.ini-fce-footer-slot').innerHTML = footer + ((end || all) ? finalActionsMarkup() : '');
+        // Native modal top layer is above the sidebar and any Streamlit stacking context.
+        if (!overlay.open && Date.now() >= state.visibleAt) overlay.showModal();
         const body = root.querySelector('.ini-fce-body');
         if (!all && !end) {
           body.scrollTop = body.scrollHeight;
           state.timer = setTimeout(render, 35);
+        } else if (!overlay.open) {
+          state.timer = setTimeout(render, Math.max(0, state.visibleAt - Date.now()));
         }
       };
 
@@ -281,13 +246,13 @@ _FCE_COMPONENT = st.components.v2.component(
         if (action) finish(action);
       };
 
-      const onKeyDown = (event) => { if (event.key === 'Escape') finish('close'); };
+      const onCancel = (event) => { event.preventDefault(); finish('close'); };
       const holdControls = () => { state.hold = true; clearTimeout(state.timer); };
       const releaseControls = () => { state.hold = false; };
       root.addEventListener('click', handleAction);
       root.addEventListener('pointerdown', holdControls, true);
       root.addEventListener('pointerup', releaseControls, true);
-      document.addEventListener('keydown', onKeyDown);
+      root.addEventListener('cancel', onCancel, true);
       if (reducedMotion) state.view = 'all';
       render();
       return () => {
@@ -295,11 +260,9 @@ _FCE_COMPONENT = st.components.v2.component(
         root.removeEventListener('click', handleAction);
         root.removeEventListener('pointerdown', holdControls, true);
         root.removeEventListener('pointerup', releaseControls, true);
-        document.removeEventListener('keydown', onKeyDown);
-        window.visualViewport?.removeEventListener('resize', syncHostToViewport);
-        window.visualViewport?.removeEventListener('scroll', syncHostToViewport);
-        if (originalHostStyle === null) host.removeAttribute('style');
-        else host.setAttribute('style', originalHostStyle);
+        root.removeEventListener('cancel', onCancel, true);
+        root.querySelector('.ini-fce-overlay[open]')?.close();
+        root.innerHTML = '';
       };
     }
     """,

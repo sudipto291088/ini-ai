@@ -20,10 +20,15 @@ def trail_actions(prompt: str, answer: str, payload: dict[str, Any]) -> list[dic
         profile = dict(item for item in profile if isinstance(item, (tuple, list)) and len(item) == 2)
     profile_subject = profile.get("Subject", "") if isinstance(profile, dict) else ""
     topic = str(payload.get("learning_trail_source") or profile_subject or payload.get("profile_prompt") or prompt).strip()[:180]
-    focus = next((term.strip() for term in re.findall(r"\*\*([^*\n]+)\*\*", answer)
-                  if 3 <= len(term.strip()) <= 52), "")
+    # A sentence fragment can be bold for emphasis. Prefer the actual subject.
+    focus = str(payload.get("learning_trail_source") or profile_subject or "").strip()
+    if not focus:
+        focus = next((term.strip() for term in re.findall(r"\*\*([^*\n]+)\*\*", answer)
+                      if re.fullmatch(r"[\w-]+(?: [\w-]+){0,4}", term.strip())
+                      and not re.search(r"\b(?:inside|outside|into|from|in|on|by|of|the|is|are|to|for|with)$", term.strip(), re.I)), "")
     focus = focus or re.sub(r"^(?:what (?:is|are)|explain|teach me(?: about)?)\s+", "", topic, flags=re.I).strip(" .?!")
-    focus = focus[:64]
+    if len(focus) > 64 or re.match(r"^(why|how|when|where|what|which|who)\b", focus, re.I):
+        focus = ""
     writing = bool(re.search(
         r"\b(?:draft|rewrite|cover letter)\b|\b(?:write|compose|polish|refine|rephrase|get|give|make)\b"
         r".{0,50}\b(?:message|email|letter|post|paragraph|reply|note)\b", topic, re.I))
@@ -35,8 +40,8 @@ def trail_actions(prompt: str, answer: str, payload: dict[str, Any]) -> list[dic
         )
     else:
         specs = (
-            ("example", "Make it concrete", f"A worked example: {focus}", "footprint"),
-            ("connect", "Connect the ideas", f"The bigger picture: {focus}", "account_tree"),
+            ("example", "Make it concrete", f"A worked example: {focus}" if focus else "Work through a real example step by step.", "footprint"),
+            ("connect", "Connect the ideas", f"The bigger picture: {focus}" if focus else "See how the underlying concepts fit together.", "account_tree"),
             ("practice", "Put it to the test", "One question about this explanation. Your reasoning first.", "quiz"),
         )
         if payload.get("learning_trail_action_kind") == "example":

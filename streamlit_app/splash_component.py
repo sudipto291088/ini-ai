@@ -2,28 +2,34 @@
 
 import streamlit as st
 
+SPLASH_COMPONENT_VERSION = 2
 
 _SPLASH_COMPONENT = st.components.v2.component(
-    "ini_opening_mukut_splash_v1",
+    "ini_opening_mukut_splash_v2",
     html='<div id="ini-opening-splash-root" aria-live="polite"></div>',
     css="""
     #ini-opening-splash-root {
       font-family: Aptos, "Segoe UI", system-ui, sans-serif;
     }
     .ini-opening-splash {
-      position: absolute;
+      position: fixed;
       inset: 0;
-      display: grid;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      max-height: none;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      display: none;
       place-items: center;
       overflow: hidden;
       background:
         radial-gradient(circle at 50% 48%, rgba(245, 27, 63, .055), transparent 25%),
         #ffffff;
-      opacity: 0;
-      transition: opacity 420ms ease;
     }
-    .ini-opening-splash.is-visible { opacity: 1; }
-    .ini-opening-splash.is-leaving { opacity: 0; }
+    .ini-opening-splash[open] { display: grid; }
+    .ini-opening-splash::backdrop { background: #fff; }
     .ini-opening-splash__stage {
       width: min(34vw, 148px);
       min-width: 92px;
@@ -83,58 +89,38 @@ _SPLASH_COMPONENT = st.components.v2.component(
         return;
       }
 
-      const host = root.getRootNode().host;
-      const originalHostStyle = host.getAttribute('style');
-      let hostRestored = false;
-      const syncHostToViewport = () => {
-        const viewport = window.visualViewport;
-        Object.assign(host.style, {
-          position: 'fixed',
-          inset: 'auto',
-          left: `${viewport?.offsetLeft || 0}px`,
-          top: `${viewport?.offsetTop || 0}px`,
-          width: `${viewport?.width || window.innerWidth}px`,
-          height: `${viewport?.height || window.innerHeight}px`,
-          zIndex: '2147483600',
-          pointerEvents: 'auto',
-        });
-      };
-      const restoreHost = () => {
-        if (hostRestored) return;
-        hostRestored = true;
-        window.visualViewport?.removeEventListener('resize', syncHostToViewport);
-        window.visualViewport?.removeEventListener('scroll', syncHostToViewport);
-        if (originalHostStyle === null) host.removeAttribute('style');
-        else host.setAttribute('style', originalHostStyle);
-      };
-      syncHostToViewport();
-      window.visualViewport?.addEventListener('resize', syncHostToViewport);
-      window.visualViewport?.addEventListener('scroll', syncHostToViewport);
-
       const startedAt = Number(sessionStorage.getItem(startedKey)) || Date.now();
       sessionStorage.setItem(startedKey, String(startedAt));
 
-      root.innerHTML = `<section class="ini-opening-splash" role="status" aria-label="InI.ai is opening"><div class="ini-opening-splash__stage"><img class="ini-opening-splash__mukut" src="${data.icon_data}" alt="Mukut"></div></section>`;
+      root.innerHTML = `<dialog class="ini-opening-splash" aria-label="InI.ai is opening"><div class="ini-opening-splash__stage"><img class="ini-opening-splash__mukut" alt="Mukut"></div></dialog>`;
       const overlay = root.querySelector('.ini-opening-splash');
-      requestAnimationFrame(() => overlay?.classList.add('is-visible'));
+      overlay.querySelector('img').src = data.icon_data;
+      overlay.addEventListener('cancel', event => event.preventDefault());
+      const openingAttribute = 'data-ini-opening-splash';
+      const openingToken = crypto.randomUUID();
+      document.documentElement.setAttribute(openingAttribute, openingToken);
+      overlay.showModal();
+
+      const closeSplash = () => {
+        if (overlay.open) overlay.close();
+        overlay.remove();
+        if (document.documentElement.getAttribute(openingAttribute) === openingToken) {
+          document.documentElement.removeAttribute(openingAttribute);
+        }
+      };
 
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const visibleFor = reducedMotion ? 1200 : 2850;
       const elapsed = Math.max(0, Date.now() - startedAt);
-      const leaveTimer = window.setTimeout(() => {
-        overlay?.classList.add('is-leaving');
-      }, Math.max(0, visibleFor - elapsed));
       const finishTimer = window.setTimeout(() => {
         sessionStorage.setItem(completedKey, '1');
         sessionStorage.removeItem(startedKey);
-        root.innerHTML = '';
-        restoreHost();
-      }, Math.max(0, visibleFor + 430 - elapsed));
+        closeSplash();
+      }, Math.max(0, visibleFor - elapsed));
 
       return () => {
-        window.clearTimeout(leaveTimer);
         window.clearTimeout(finishTimer);
-        restoreHost();
+        closeSplash();
       };
     }
     """,

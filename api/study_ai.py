@@ -1263,11 +1263,16 @@ def study_ai(payload: Union[str, Dict[str, Any]]) -> Dict[str, Any]:
     if not user_topic:
         user_topic = "Explain Artificial Intelligence."
 
-    llm_topic = _resolve_topic_context(user_topic)
+    llm_topic = user_topic if mode == "conversation" else _resolve_topic_context(user_topic)
 
     # Direct educational answer modes are already scoped by the caller and should bypass
     # conversational intent filtering.
-    if mode in {"focused", "clear", "technical"}:
+    if mode == "conversation":
+        # The caller supplied a dialogue prompt, not a new subject to classify.
+        intent_name = "conversation"
+        should_interrogate = False
+        should_answer_direct = True
+    elif mode in {"focused", "clear", "technical"}:
         intent_name = f"{mode}_question"
         should_interrogate = True
         should_answer_direct = False
@@ -1399,7 +1404,7 @@ def study_ai(payload: Union[str, Dict[str, Any]]) -> Dict[str, Any]:
 
     # ---- Call core LLM engine ----
     archetype = _archetype_for_mode(mode)
-    if mode not in {"quiz", "focused"} and _requires_current_context(user_topic):
+    if mode not in {"quiz", "focused", "conversation"} and _requires_current_context(user_topic):
         archetype = "CURRENT"
 
     result = generate_dynamic_answer_result(

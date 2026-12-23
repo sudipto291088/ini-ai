@@ -1,4 +1,4 @@
-"""Conservative subject discovery: exact catalogue matches, never inferred intent."""
+"""Offer a choice for a named discipline, never start a curriculum automatically."""
 import re
 import importlib
 import unicodedata
@@ -6,7 +6,7 @@ from html import escape
 
 import streamlit as st
 
-SUBJECT_CHOICE_VERSION = 3
+SUBJECT_CHOICE_VERSION = 4
 learning_trail = importlib.import_module("streamlit_app.learning_trail")
 if not hasattr(learning_trail, "render_trail_rows"):
     learning_trail = importlib.reload(learning_trail)
@@ -21,7 +21,7 @@ SUBJECTS = (
     "Cybersecurity", "Cryptography", "Computer Architecture", "Algorithms",
     "Quantum Computing", "Kubernetes", "Robotics", "Electrical Engineering", "Mechanical Engineering",
     "Civil Engineering", "Chemical Engineering", "Materials Science",
-    "Economics", "Microeconomics", "Macroeconomics", "Accounting", "Finance",
+    "Economics", "Microeconomics", "Macroeconomics", "Accounting", "Finance", "Actuarial Science",
     "Psychology", "Sociology", "Anthropology", "Political Science", "Philosophy",
     "Logic", "Linguistics", "History", "Geography", "Environmental Science",
     "Calculus", "Linear Algebra", "Discrete Mathematics", "Number Theory",
@@ -29,10 +29,28 @@ SUBJECTS = (
 )
 
 
-def recognised_subject(prompt: str) -> str:
+def recognised_subject(prompt: str, assess=None) -> str:
     value = unicodedata.normalize("NFKC", str(prompt or ""))
     value = re.sub(r"\s+", " ", value).strip().rstrip(".").strip().casefold()
-    return next((subject for subject in SUBJECTS if subject.casefold() == value), "")
+    known = next((subject for subject in SUBJECTS if subject.casefold() == value), "")
+    if known or assess is None:
+        return known
+    # Only send field-shaped names through the existing curriculum scope check.
+    # Never classify sentences, abbreviations or an arbitrary short chat reply.
+    if not re.fullmatch(
+        r"(?:[a-z]{3,}(?:-[a-z]+)? ){0,3}(?:[a-z]{3,}(?:ology|ography|omics|istics|physics|chemistry)"
+        r"|sciences?|engineering|studies|mathematics|biology|history|economics|medicine|design|law|linguistics)",
+        value,
+    ) or re.search(r"\b(?:what|when|where|who|why|how|which|can|does|did|tell|explain|study|teach|learn|compare|define|about|and|not|your|the|love|hate)\b", value):
+        return ""
+    try:
+        result = assess(value)
+    except (OSError, ValueError, RuntimeError):
+        return ""
+    if (isinstance(result, dict) and result.get("decision") == "subject"
+            and str(result.get("subject", "")).strip().casefold() == value):
+        return value.title()
+    return ""
 
 
 def render_subject_choice(subject: str) -> str | None:

@@ -24,6 +24,8 @@ def guided_questions(data, limit, fallback):
 
 _MARKUP = re.compile(
     r"(?P<code>^ {0,3}(?P<fence>~{3,}|`{3,})[^\n]*\n.*?(?:^ {0,3}(?P=fence)[ \t]*$|\Z)|(?P<ticks>`+)[^\n]*?(?P=ticks))"
+    r"|(?P<math>(?<!\\)\$\$.*?(?<!\\)\$\$|(?<!\\)\$(?![\s$])(?:\\.|[^$\n\\])+?(?<![\s\\])\$(?!\d))"
+    r"|(?P<money>(?<![\\$])\$(?=\d))"
     r"|(?<!\\)\\\[(?P<display>.*?)\\\]"
     r"|(?<!\\)\\\((?P<inline>[^\n]+?)\\\)",
     re.MULTILINE | re.DOTALL,
@@ -33,7 +35,9 @@ _MARKUP = re.compile(
 def answer_markdown(text):
     """Translate model TeX delimiters before Markdown can parse equation lines."""
     def convert(match):
-        if match["code"] is not None:
+        if match["money"]:
+            return r"\$"
+        if match["code"] is not None or match["math"]:
             return match[0]
         if match["inline"] is not None:
             return "$" + match["inline"].strip() + "$"

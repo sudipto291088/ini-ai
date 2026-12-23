@@ -37,6 +37,18 @@ class WelcomeActionLayoutTests(unittest.TestCase):
         self.assertIn('.ini-fce-nav-action { width: 184px; height: 42px;', self.source)
         self.assertEqual(self.source.count('class="ini-fce-button ini-fce-nav-action'), 2)
 
+    def test_welcome_uses_the_native_modal_top_layer(self):
+        self.assertIn('<dialog class="ini-fce-overlay', self.source)
+        self.assertIn('overlay.showModal()', self.source)
+        self.assertIn('.ini-fce-overlay::backdrop', self.source)
+        self.assertNotIn('host.style', self.source)
+
+    def test_welcome_waits_for_the_full_screen_splash(self):
+        splash = (Path(__file__).parents[1] / "streamlit_app" / "splash_component.py").read_text(encoding="utf-8")
+        self.assertIn('overlay.showModal()', splash)
+        self.assertIn('.ini-opening-splash::backdrop { background: #fff; }', splash)
+        self.assertIn("hasAttribute('data-ini-opening-splash')", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()

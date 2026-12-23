@@ -23,8 +23,9 @@ if str(PROJECT_ROOT) not in sys.path:
 from streamlit_app.answer_emphasis import emphasis_html
 from streamlit_app.answer_recovery import collect_answer, recover_answer
 from streamlit_app.conversation_identity import parse_self_introduction, role_acknowledgement
+from streamlit_app.question_context import question_context_html
 subject_choice_ui = importlib.import_module("streamlit_app.subject_choice")
-if getattr(subject_choice_ui, "SUBJECT_CHOICE_VERSION", 0) < 3:
+if getattr(subject_choice_ui, "SUBJECT_CHOICE_VERSION", 0) < 4:
     subject_choice_ui = importlib.reload(subject_choice_ui)
 recognised_subject = subject_choice_ui.recognised_subject
 render_subject_choice = subject_choice_ui.render_subject_choice
@@ -53,7 +54,12 @@ import streamlit.components.v1 as components
 import streamlit_app.learning_flow as learning_flow
 import streamlit_app.qc_ui as qc_ui
 from streamlit_app.qc_scroll_follow import focus_qc_query
-from streamlit_app.sidebar_clock import render_sidebar_clock
+local_tools = None
+if local_developer_enabled() and os.getenv("INI_OWNER_TRIAL") == "1" and importlib.util.find_spec("streamlit_app.owner_clock"):
+    from streamlit_app import owner_clock as local_tools
+    render_sidebar_clock = local_tools.render_sidebar_clock
+else:
+    from streamlit_app.sidebar_clock import render_sidebar_clock
 
 # Streamlit Cloud can rerun this entry point in a process that still has an
 # older helper module cached. Reload before binding newly added helpers so a
@@ -171,6 +177,7 @@ if getattr(capability_boundary, "CAPABILITY_BOUNDARY_VERSION", 0) < 3:
     capability_boundary = importlib.reload(capability_boundary)
 assess_capability = capability_boundary.assess_capability
 import api.conversation_interpreter as conversation_interpreter
+from api.conversation_engine import conversational_followup
 
 if (
     not hasattr(conversation_interpreter, "should_preserve_conversation_context")
@@ -226,8 +233,14 @@ if (
 find_direct_answer_matches = question_map_focus.find_direct_answer_matches
 FOCUS_MATCHER_VERSION = question_map_focus.FOCUS_MATCHER_VERSION
 from fce_content import FCE_MESSAGES, FCE_QUOTES, FCE_TOPIC_EXAMPLES
-from fce_component import render_fce
-from splash_component import render_app_splash
+fce_component = importlib.import_module("fce_component")
+if getattr(fce_component, "FCE_COMPONENT_VERSION", 0) < 5:
+    fce_component = importlib.reload(fce_component)
+render_fce = fce_component.render_fce
+splash_component = importlib.import_module("splash_component")
+if getattr(splash_component, "SPLASH_COMPONENT_VERSION", 0) < 2:
+    splash_component = importlib.reload(splash_component)
+render_app_splash = splash_component.render_app_splash
 from landing_guidance import render_landing_guidance
 import new_chat_update_component
 
@@ -246,6 +259,11 @@ render_new_chat_update = new_chat_update_component.render_new_chat_update
 DEFAULT_API_BASE = os.environ.get("INI_API_BASE", "http://127.0.0.1:8000")
 DEV_MODE = os.environ.get("INI_DEV_MODE", "0") == "1"
 MNL_AVAILABLE = False
+PDF_TRIAL = (local_developer_enabled() and os.getenv("INI_OWNER_TRIAL") == "1"
+             and importlib.util.find_spec("streamlit_app.document_learning") is not None)
+if PDF_TRIAL:
+    from streamlit_app import document_learning as pdf_learning
+
 NEW_CHAT_UPDATE_VERSION = "v0.1.8"
 NEW_CHAT_UPDATE_RELEASE_DATE = date(2026, 10, 31)
 NEW_CHAT_UPDATE_WINDOW_DAYS = 7
@@ -4570,13 +4588,19 @@ def _persist_new_chat_session(sid: Optional[str] = None) -> str:
         "payload": payload,
     }
 
-    save_session(
-        visitor_id=st.session_state.visitor_id,
-        session_id=sid,
-        title=title,
-        created_at=created,
-        messages=payload,
-    )
+    def write_chat() -> None:
+        save_session(
+            visitor_id=st.session_state.visitor_id,
+            session_id=sid,
+            title=title,
+            created_at=created,
+            messages=payload,
+        )
+
+    if local_tools:
+        local_tools.save_chat(st.session_state, sid, write_chat)
+    else:
+        write_chat()
     return sid
 
 
@@ -5489,38 +5513,10 @@ def render_nc_learning_paths(
     )
 
 
-def render_nc_your_question(question_context: dict[str, str]) -> None:
-    intent = (question_context or {}).get("Intent", "").strip()
-    learning_goal = (question_context or {}).get("Learning goal", "").strip()
-    if not intent and not learning_goal:
-        return
-
-    insights = []
-    if intent:
-        insights.append(
-            '<div><div class="ini-nc-your-question__label">What you are asking</div>'
-            f'<div class="ini-nc-your-question__value">{escape(intent)}</div></div>'
-        )
-    if learning_goal:
-        insights.append(
-            '<div><div class="ini-nc-your-question__label">What clarity looks like</div>'
-            f'<div class="ini-nc-your-question__value">{escape(learning_goal)}</div></div>'
-        )
-
-    insight_markup = (
-        f'<div class="ini-nc-your-question__insight">{"".join(insights)}</div>'
-        if insights
-        else ""
-    )
-    st.markdown(
-        (
-            '<div class="ini-topic-profile ini-nc-your-question">'
-            '<div class="ini-topic-profile__title"><span>Your Question</span></div>'
-            f'{insight_markup}'
-            '</div>'
-        ),
-        unsafe_allow_html=True,
-    )
+def render_nc_your_question(query: str, profile_rows=(), categories=None) -> None:
+    markup = question_context_html(query, profile_rows, categories)
+    if markup:
+        st.markdown(markup, unsafe_allow_html=True)
 
 
 def _formula_html(value: Any) -> str:
@@ -6107,10 +6103,14 @@ with st.sidebar:
               <div class="badge">v0.1.8 &nbsp;&middot;&nbsp; Question Intelligence</div>
             </div>
             ''',
+            **({"companion_icon": splash_icon_data, "companion_page": page_param}
+               if local_tools else {}),
         )
 
     # Tick in the browser only: never rerun or dim the chat to update the clock.
     _render_clock_tile()
+    if local_tools:
+        local_tools.observe()
 
     def _open_new_chat_update() -> None:
         st.session_state._nc_force_update_version = NEW_CHAT_UPDATE_VERSION
@@ -6137,7 +6137,7 @@ with st.sidebar:
           <a class="ini-sidebar-nav-card {'is-active' if page_param == 'chat' else ''}"
              href="{chat_nav_href}" target="_self"><svg class="ini-sidebar-nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5.2 5.5h13.6a3.2 3.2 0 0 1 3.2 3.2v5.1a3.2 3.2 0 0 1-3.2 3.2h-6.4L7 20.4 8.1 17H5.2A3.2 3.2 0 0 1 2 13.8V8.7a3.2 3.2 0 0 1 3.2-3.2Z" stroke="currentColor" stroke-width="1.7"/></svg><span>New Chat</span></a>
           <a class="ini-sidebar-nav-card {'is-active' if page_param == 'learn' else ''}"
-             href="{learn_nav_href}" target="_self"><svg class="ini-sidebar-nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 5.2-7.8 4L12 13.3l7.8-4.1L12 5.2Z" stroke="currentColor" stroke-width="1.7"/><path d="m5.8 11.6-1.6.9 7.8 4.1 7.8-4.1-1.6-.9M5.8 14.9l-1.6.9 7.8 4.1 7.8-4.1-1.6-.9" stroke="currentColor" stroke-width="1.7"/></svg><span class="ini-sidebar-nav-copy"><span class="ini-sidebar-nav-title">My New Learning</span><small class="ini-sidebar-nav-status">Not available</small></span></a>
+             href="{learn_nav_href}" target="_self"><svg class="ini-sidebar-nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 5.2-7.8 4L12 13.3l7.8-4.1L12 5.2Z" stroke="currentColor" stroke-width="1.7"/><path d="m5.8 11.6-1.6.9 7.8 4.1 7.8-4.1-1.6-.9M5.8 14.9l-1.6.9 7.8 4.1 7.8-4.1-1.6-.9" stroke="currentColor" stroke-width="1.7"/></svg><span class="ini-sidebar-nav-copy"><span class="ini-sidebar-nav-title">My New Learning</span><small class="ini-sidebar-nav-status">{"PDF" if PDF_TRIAL else "Not available"}</small></span></a>
           <a class="ini-sidebar-nav-card {'is-active' if page_param == 'proj' else ''}"
              href="{project_nav_href}" target="_self"><svg class="ini-sidebar-nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8.3 3.5h3.2v3.1a2 2 0 1 0 4 0V3.5h3v5h-3a2 2 0 1 0 0 4h3v8h-8v-3a2 2 0 1 0-4 0v3h-3v-8h3a2 2 0 1 0 0-4h-3v-5h4.8Z" stroke="currentColor" stroke-width="1.65"/></svg><span class="ini-sidebar-nav-copy"><span class="ini-sidebar-nav-title">New Project</span><small class="ini-sidebar-nav-status">Coming soon</small></span></a>
         </div>
@@ -6207,6 +6207,8 @@ with st.sidebar:
 
     st.markdown('<div class="ini-chat-divider"></div>', unsafe_allow_html=True)
     st.markdown('<div class="ini-sidebar-section ini-chat-section-title">Your Learning</div>', unsafe_allow_html=True)
+    if PDF_TRIAL:
+        pdf_learning.sidebar(st.session_state.visitor_id, _private_href)
 
 
     rows = (
@@ -6262,7 +6264,7 @@ with st.sidebar:
             + '</div>',
             unsafe_allow_html=True,
         )
-    else:
+    elif not PDF_TRIAL:
         st.markdown(
             '''<div class="ini-sidebar-empty">
                  <span class="ini-sidebar-empty-icon">♧</span>
@@ -8800,7 +8802,9 @@ def page_new_chat() -> None:
                         branch_map_topic,
                         cats,
                     )
-                render_nc_your_question(your_question)
+                render_nc_your_question(
+                    data.get("source_query") or branch_map_topic, profile_rows, cats,
+                )
                 render_nc_core_explanation(core_explanation)
                 render_nc_learning_loop(learning_loop)
 
@@ -9828,6 +9832,13 @@ def page_new_chat() -> None:
         explicit_question_map_request = _is_explicit_qm_prompt(
             display_topic_text
         )
+        dialogue = None
+        if not (forced_ks_topic or explicit_ks_topic or explicit_question_map_request
+                or initial_answer_format_requested or learning_trail_action):
+            dialogue = conversational_followup(
+                display_topic_text, st.session_state.chat_root_direct_answer,
+                st.session_state.chat_branch_answers or [], semantic_intent.get("intent"),
+            )
         sticky_conversation_turn = should_preserve_conversation_context(
             user_text=display_topic_text,
             prior_response_mode=prior_response_mode,
@@ -10212,6 +10223,8 @@ def page_new_chat() -> None:
                                 f"{forced_ks_topic} right now. Please try again."
                             ),
                         }
+                elif dialogue and not used_active_carm_context and not ini_product_answer:
+                    data = dialogue
                 elif context_correction_question:
                     data = {
                         "categories": {},
@@ -10471,6 +10484,10 @@ def page_new_chat() -> None:
                     }
                 else:
                     data = fetch_interrogate(semantic_topic_text)
+                if data.get("categories"):
+                    # Preserve the initiating user text, not the generated
+                    # topic name or a later 'Open Knowledge Structure' action.
+                    data.setdefault("source_query", forced_ks_topic or display_topic_text)
                 if context_correction_accepted and not (data.get("categories") or {}):
                     data["intent"] = "context_topic_correction_accepted"
                     data["context_intent"] = "active_topic"
@@ -10656,6 +10673,9 @@ def page_new_chat() -> None:
                         (should_answer_direct or bool(data.get("needs_clarification")))
                         and not is_live_local_query
                     )
+                    if intent_name == "smalltalk":
+                        followups = []
+                        show_followups = False
 
                     direct_payload = {
                         "prompt": display_topic_text,
@@ -11186,8 +11206,20 @@ def page_new_chat() -> None:
         ):
             return False
 
+        if local_tools and not request_kind and offer_subject_choice:
+            local_tools.record_request(prompt, action)
+
         # Bare recognised fields get a choice, never an inferred curriculum.
-        subject = recognised_subject(prompt) if action == "interrogate" and not request_kind else ""
+        subject = ""
+        if offer_subject_choice and action == "interrogate" and not request_kind:
+            def assess_field(name):
+                response = requests.post(
+                    st.session_state.api_base.rstrip("/") + "/qc/assess",
+                    json={"topic": name}, timeout=(2, 8),
+                )
+                response.raise_for_status()
+                return response.json()
+            subject = recognised_subject(prompt, assess_field)
         if offer_subject_choice and subject:
             st.session_state._ini_subject_choice = {
                 "subject": subject, "prompt": prompt,
@@ -12042,12 +12074,20 @@ def page_new_chat() -> None:
                   ['End', '↓', () => applyScroll('end')],
                 ];
                 actions.push(['Your queries', 'Q', openQueryNavigator]);
-                for (const [title, label, action] of actions) {
+                /*LOCAL_ACTION*/
+                for (const [title, label, action, icon] of actions) {
                   const btn = doc.createElement('button');
                   btn.type = 'button';
                   btn.title = title;
                   btn.setAttribute('aria-label', title);
                   btn.textContent = label;
+                  if (icon) {
+                    const mark = doc.createElement('span');
+                    mark.setAttribute('aria-hidden', 'true');
+                    mark.style.cssText = 'display:block;margin:auto;width:100%;height:76%;';
+                    mark.style.background = 'url("' + icon + '") center / contain no-repeat';
+                    btn.appendChild(mark);
+                  }
                   btn.addEventListener('click', action);
                   wrap.appendChild(btn);
                 }
@@ -12055,7 +12095,7 @@ def page_new_chat() -> None:
               } catch (err) {}
             })();
             </script>
-            """,
+            """.replace("/*LOCAL_ACTION*/", local_tools.scroll_action(splash_icon_data) if local_tools else ""),
             height=1,
             tab_index=-1,
         )
@@ -14491,7 +14531,9 @@ def page_new_chat() -> None:
                         str(st.session_state.chat_root_topic or st.session_state.chat.get("topic") or ""),
                         cats,
                     )
-                render_nc_your_question(your_question)
+                render_nc_your_question(
+                    data.get("source_query") or intro_topic, profile_rows, cats,
+                )
                 render_nc_core_explanation(core_explanation)
                 render_nc_learning_loop(learning_loop)
 
@@ -15442,6 +15484,22 @@ def _render_my_learning_styles() -> None:
         }
         .st-key-mnl_quiz button:hover,
         .st-key-mnl_overview button:hover,
+        div[data-testid="stHorizontalBlock"]:has(input[aria-label="MNL_PROMPT"])
+        > div[data-testid="stColumn"]:has(.st-key-mnl_attach) {
+          order: -1;
+          flex: 0 0 36px !important;
+        }
+        .st-key-mnl_attach button {
+          border: none !important;
+          border-radius: 50%;
+          width: 36px;
+          height: 36px;
+          padding: 0;
+          background: transparent;
+          color: #23272e;
+        }
+        .st-key-mnl_attach button p { font-size: 25px !important; line-height: 1; }
+        .st-key-mnl_attach button:hover { background: #f2f3f5; }
         .st-key-mnl_send button:hover {
           transform: translateY(-1px);
           border-color: #8ca7a1 !important;
@@ -15596,6 +15654,17 @@ def _set_learning_mode(mode: str) -> None:
 
 def page_my_new_learning() -> None:
     _render_my_learning_styles()
+    if PDF_TRIAL:
+        if pdf_learning.render(st.session_state.visitor_id):
+            _learning_composer(True)
+            return
+    else:
+        _learning_placeholder()
+
+    _learning_workspace()
+
+
+def _learning_placeholder():
     st.markdown(
         """
         <div class="mnl-header">
@@ -15611,6 +15680,7 @@ def page_my_new_learning() -> None:
     )
     st.caption("Please use New Chat for the currently available experience.")
 
+def _learning_workspace():
     sid = ensure_learning_session()
     sess = st.session_state.learning_sessions[sid]
 
@@ -15718,7 +15788,13 @@ def page_my_new_learning() -> None:
 
     generation_slot = st.empty()
 
-    spacer_class = "mnl-active-spacer" if sess["messages"] else "mnl-empty-spacer"
+    _learning_composer(bool(sess["messages"]) or PDF_TRIAL)
+    if MNL_AVAILABLE and st.session_state._mnl_pending_request:
+        _generate_pending_learning_response(sess, generation_slot)
+
+
+def _learning_composer(active):
+    spacer_class = "mnl-active-spacer" if active else "mnl-empty-spacer"
     st.markdown(f'<div class="{spacer_class}"></div>', unsafe_allow_html=True)
 
     current_mode = st.session_state.uib_mode
@@ -15735,7 +15811,7 @@ def page_my_new_learning() -> None:
         enter_to_submit=True,
         border=False,
     ):
-        input_cols = st.columns([11, 0.75, 0.75, 0.75], gap="small")
+        input_cols = st.columns([11, 0.75, 0.75, 0.75] + ([0.75] if PDF_TRIAL else []), gap="small")
         with input_cols[0]:
             st.text_input(
                 "MNL_PROMPT",
@@ -15773,7 +15849,13 @@ def page_my_new_learning() -> None:
                     disabled=composer_busy,
                 )
 
-    if quiz_selected:
+        if PDF_TRIAL:
+            with input_cols[4], st.container(key="mnl_attach"):
+                attach = st.form_submit_button("+", help="Add a PDF")
+
+    if PDF_TRIAL and attach:
+        pdf_learning.upload_dialog(st.session_state.visitor_id)
+    elif quiz_selected:
         _set_learning_mode("deep" if current_mode == "quiz" else "quiz")
     elif overview_selected:
         _set_learning_mode("deep" if current_mode == "high" else "high")
@@ -15784,9 +15866,6 @@ def page_my_new_learning() -> None:
         }
         st.session_state._mnl_composer_revision += 1
         st.rerun()
-
-    if MNL_AVAILABLE and st.session_state._mnl_pending_request:
-        _generate_pending_learning_response(sess, generation_slot)
 
 def page_new_project() -> None:
     st.markdown(

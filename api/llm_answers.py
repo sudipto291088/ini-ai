@@ -57,6 +57,7 @@ from api.arxiv_knowledge import (
     format_arxiv_prompt_context,
     retrieve_arxiv_context,
 )
+from api.openstax_knowledge import retrieve_openstax_context, format_openstax_prompt_context
 from api.nasa_knowledge import retrieve_nasa_context, format_nasa_prompt_context
 from api.usgs_knowledge import retrieve_usgs_context, format_usgs_prompt_context
 
@@ -86,16 +87,11 @@ except Exception:
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 
 # Responses-compatible model
-DEFAULT_MODEL = os.getenv("INI_LLM_MODEL", "gpt-4o-mini").strip()
-TERRA_MODEL = "gpt-6.1-terra"
-# The deployed service still has the retired model in its environment.
-if os.getenv("RENDER") == "true" and DEFAULT_MODEL in {
-    "", "gpt-4o-mini", "gpt-5-mini", "gpt-5-mini-2025-08-07"
-}:
-    DEFAULT_MODEL = TERRA_MODEL
-print("LOADED FROM API/LLM_ANSWERS.PY")
+from api.model_config import TERRA_MODEL
+DEFAULT_MODEL = TERRA_MODEL
+
 print("ACTIVE MODEL:", DEFAULT_MODEL)
-print("INI_LLM_MODEL =", os.getenv("INI_LLM_MODEL"))
+
 
 
 
@@ -428,9 +424,10 @@ def generate_dynamic_answer_result(
     # ============================================================
     layered = (isinstance(meta, dict) and meta.get("mode") == "study_ai"
                and meta.get("level") in {"clear", "technical"} and not expects_json)
+    lesson = isinstance(meta, dict) and meta.get("mode") == "qc_answer"
     length_rules = (
         "- Explain each necessary connection without padding. Do not skip intermediate reasoning.\n"
-        if layered else
+        if layered or lesson else
         "- For simple definition/plain-language questions, answer in 3-6 concise lines.\n"
         "- For normal conceptual questions, answer in 2-4 short paragraphs or bullets.\n"
         "- Use long deep technical answers ONLY when the question clearly asks for mechanisms, architecture, math, code, comparison, or advanced detail.\n"
@@ -567,6 +564,8 @@ def generate_dynamic_answer_result(
     europe_pmc_prompt_context = ""
     arxiv_context: Dict[str, Any] = {}
     arxiv_prompt_context = ""
+    openstax_context = retrieve_openstax_context(topic)
+    openstax_prompt_context = format_openstax_prompt_context(openstax_context)
     nasa_context = retrieve_nasa_context(topic)
     nasa_prompt_context = format_nasa_prompt_context(nasa_context)
     usgs_context = retrieve_usgs_context(topic)
@@ -577,7 +576,10 @@ def generate_dynamic_answer_result(
     retrieval_free_modes = {
         "warmup", "qc_subject_scope", "qc_outline", "qc_chapter_questions", "qc_answer", "lineage",
     }
-    if not (isinstance(meta, dict) and str(meta.get("mode") or "").lower() in retrieval_free_modes):
+    if not (isinstance(meta, dict) and (
+        str(meta.get("mode") or "").lower() in retrieval_free_modes
+        or meta.get("level") == "conversation"
+    )):
         # Independent public lookups run together so additional sources do not
         # multiply the user's retrieval wait.
         with ThreadPoolExecutor(max_workers=10) as executor:
@@ -625,6 +627,7 @@ def generate_dynamic_answer_result(
             doaj_context,
             europe_pmc_context,
             arxiv_context,
+            openstax_context,
             nasa_context,
             usgs_context,
         )
@@ -658,6 +661,7 @@ def generate_dynamic_answer_result(
         f"{doaj_prompt_context}\n\n"
         f"{europe_pmc_prompt_context}\n\n"
         f"{arxiv_prompt_context}\n\n"
+        f"{openstax_prompt_context}\n\n"
         f"{nasa_prompt_context}\n\n"
         f"{usgs_prompt_context}\n\n"
         f"User question / instruction:\n{question}\n"
@@ -704,7 +708,7 @@ def generate_dynamic_answer_result(
             answer_token_limit = max(answer_token_limit, 4096 if meta["level"] == "technical" else 2400)
 
         if isinstance(meta, dict) and str(meta.get("mode") or "").lower() == "qc_answer":
-            answer_token_limit = max(answer_token_limit, 3000)
+            answer_token_limit = max(answer_token_limit, 8192)
 
         # The New Chat introduction now carries the complete structured learning
         # response (profile, explanation, loop, paths, map context, and journey).
@@ -718,7 +722,8 @@ def generate_dynamic_answer_result(
 
     payload: Dict[str, Any] = {
         "model": DEFAULT_MODEL,
-        "reasoning": {"effort": "low" if DEFAULT_MODEL == TERRA_MODEL else "minimal"},
+        "store": False,
+        "reasoning": {"effort": "low"},
         "input": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
@@ -784,15 +789,8 @@ def generate_dynamic_answer_result(
         # Normalize again at the end (second pass, prevents regressions)
         text = _normalize_text(text)
 
-        # ---- collapse duplicated consecutive tokens (e.g., systemsystem) ----
-
-
-        text = re.sub(r'\b(\w+)\1\b', r'\1', text)
-
-        # ---- collapse accidental double words separated by space ----
-        text = re.sub(r'\b(\w+)\s+\1\b', r'\1', text)
-
-        text = _postprocess_text(text)
+        if not lesson and not expects_json:
+            text = _postprocess_text(text)
 
 
         return {
