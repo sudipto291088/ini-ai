@@ -87,6 +87,12 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 
 # Responses-compatible model
 DEFAULT_MODEL = os.getenv("INI_LLM_MODEL", "gpt-4o-mini").strip()
+TERRA_MODEL = "gpt-6.1-terra"
+# The deployed service still has the retired model in its environment.
+if os.getenv("RENDER") == "true" and DEFAULT_MODEL in {
+    "", "gpt-4o-mini", "gpt-5-mini", "gpt-5-mini-2025-08-07"
+}:
+    DEFAULT_MODEL = TERRA_MODEL
 print("LOADED FROM API/LLM_ANSWERS.PY")
 print("ACTIVE MODEL:", DEFAULT_MODEL)
 print("INI_LLM_MODEL =", os.getenv("INI_LLM_MODEL"))
@@ -692,7 +698,7 @@ def generate_dynamic_answer_result(
 
     payload: Dict[str, Any] = {
         "model": DEFAULT_MODEL,
-        "reasoning": {"effort": "minimal"},
+        "reasoning": {"effort": "low" if DEFAULT_MODEL == TERRA_MODEL else "minimal"},
         "input": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
