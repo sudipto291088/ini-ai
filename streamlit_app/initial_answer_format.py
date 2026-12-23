@@ -22,6 +22,26 @@ def guided_questions(data, limit, fallback):
     return fallback
 
 
+_MARKUP = re.compile(
+    r"(?P<code>^ {0,3}(?P<fence>~{3,}|`{3,})[^\n]*\n.*?(?:^ {0,3}(?P=fence)[ \t]*$|\Z)|(?P<ticks>`+)[^\n]*?(?P=ticks))"
+    r"|(?<!\\)\\\[(?P<display>.*?)\\\]"
+    r"|(?<!\\)\\\((?P<inline>[^\n]+?)\\\)",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def answer_markdown(text):
+    """Translate model TeX delimiters before Markdown can parse equation lines."""
+    def convert(match):
+        if match["code"] is not None:
+            return match[0]
+        if match["inline"] is not None:
+            return "$" + match["inline"].strip() + "$"
+        return "\n\n$$\n" + match["display"].strip() + "\n$$\n\n"
+
+    return _MARKUP.sub(convert, normalize_lists(text)).strip()
+
+
 def normalize_lists(text):
     """Remove accidental block indentation without flattening nested lists."""
     parts = re.split(r"(\n[ \t]*\n+)", text)

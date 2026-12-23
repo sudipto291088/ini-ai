@@ -1,3 +1,15 @@
+from streamlit_app.initial_answer_format import answer_markdown
+
+
+def test_answer_math():
+    formula = "a\n=\nb"
+    assert answer_markdown("\\[" + formula + "\\]") == "$$\n" + formula + "\n$$"
+    assert answer_markdown(r"Use \(\bar X\) here.") == r"Use $\bar X$ here."
+    code = "```python\nprint(r'\\(x\\)')\n```\n\n`\\[a\\]` and $2 or $3"
+    assert answer_markdown(code) == code
+    assert answer_markdown("**Result**\n\n$$\nx=y\n$$") == "**Result**\n\n$$\nx=y\n$$"
+
+
 from streamlit_app.initial_answer_format import guided_questions, lineage_preview, normalize_lists, visible_profile
 
 

@@ -426,6 +426,15 @@ def generate_dynamic_answer_result(
     # ============================================================
     # SYSTEM PROMPT (Deep Technical Drive, research-level)
     # ============================================================
+    layered = (isinstance(meta, dict) and meta.get("mode") == "study_ai"
+               and meta.get("level") in {"clear", "technical"} and not expects_json)
+    length_rules = (
+        "- Explain each necessary connection without padding. Do not skip intermediate reasoning.\n"
+        if layered else
+        "- For simple definition/plain-language questions, answer in 3-6 concise lines.\n"
+        "- For normal conceptual questions, answer in 2-4 short paragraphs or bullets.\n"
+        "- Use long deep technical answers ONLY when the question clearly asks for mechanisms, architecture, math, code, comparison, or advanced detail.\n"
+    )
     system_prompt = (
         "You are InI.ai — a teaching-first AI mentor and deep technical tutor.\n"
         "Your job is to make the learner genuinely understand, not just read text.\n\n"
@@ -437,9 +446,7 @@ def generate_dynamic_answer_result(
         "- Do NOT be generic or motivational. No filler, no clichés.\n"
         "- max_output_tokens is only a ceiling, NOT a target length.\n"
         "- Match answer length to question complexity.\n"
-        "- For simple definition/plain-language questions, answer in 3-6 concise lines.\n"
-        "- For normal conceptual questions, answer in 2-4 short paragraphs or bullets.\n"
-        "- Use long deep technical answers ONLY when the question clearly asks for mechanisms, architecture, math, code, comparison, or advanced detail.\n"
+        f"{length_rules}"
         "- Do NOT include every suggested section for every answer.\n"
         "- When helpful, include light pseudocode / equations / concrete parameter examples (but keep it readable).\n"
         "- Use crisp structure with headings and bullets. Preserve indentation.\n"
@@ -624,6 +631,16 @@ def generate_dynamic_answer_result(
         if context
     ]
 
+    if layered and archetype != "CURRENT":
+        archetype_hint = (
+            "Use the requested teaching level. Separate ideas with blank lines. "
+            "Bold only key terms on first use and the central result, not whole paragraphs. "
+            "Use short bold labels instead of heading markup. Indent nested list items by four spaces. "
+            "Use $...$ inline and $$ on separate lines around display equations. "
+            "Break long calculations into readable steps. State what is measured, by whom, "
+            "and relative to what when comparing quantities. Check that the verbal claim "
+            "agrees with the equation and worked example."
+        )
     user_prompt = (
         f"Topic: {topic}\n"
         f"Topic type: {topic_type}\n"
@@ -682,6 +699,9 @@ def generate_dynamic_answer_result(
 
         elif arch == "CURRENT":
             answer_token_limit = 220
+
+        if layered and arch != "CURRENT":
+            answer_token_limit = max(answer_token_limit, 4096 if meta["level"] == "technical" else 2400)
 
         if isinstance(meta, dict) and str(meta.get("mode") or "").lower() == "qc_answer":
             answer_token_limit = max(answer_token_limit, 3000)

@@ -47,7 +47,7 @@ from streamlit_app.account_settings import show_account_settings
 
 import requests
 import streamlit as st
-from streamlit_app.initial_answer_format import guided_questions, normalize_lists, visible_profile
+from streamlit_app.initial_answer_format import answer_markdown, guided_questions, visible_profile
 from streamlit_app.conceptual_lineage import render_lineage
 import streamlit.components.v1 as components
 import streamlit_app.learning_flow as learning_flow
@@ -7811,7 +7811,7 @@ def page_new_chat() -> None:
                             view_name: str,
                             answer_text: str,
                         ) -> None:
-                            answer_text = normalize_lists(answer_text)
+                            answer_text = answer_markdown(answer_text)
                             lettered_points = re.findall(
                                 r"(?<!\w)\(([a-z])\)\s+",
                                 answer_text,
