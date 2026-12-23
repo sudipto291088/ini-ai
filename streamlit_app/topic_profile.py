@@ -448,7 +448,7 @@ def extract_your_question(text: str) -> tuple[dict[str, str], str]:
         return {}, body
 
     result: dict[str, str] = {}
-    for field in ("Question", "Intent", "Learning goal"):
+    for field in ("Question", "Coverage", "Intent", "Learning goal"):
         value = re.sub(r"\s+", " ", str(parsed.get(field) or "")).strip()
         if value:
             result[field] = value[:500]

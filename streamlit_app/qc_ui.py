@@ -77,7 +77,9 @@ def _format_curriculum_answer(answer: str) -> str:
             and len(stripped) <= 72
             and len(stripped.split()) <= 10
             and not stripped.endswith((".", ";", "?", "!"))
-            and not re.match(r"^(?:[#>*+\-]|\d+[.)])(?:\s|$)", stripped)
+            and line == line.lstrip()
+            and not stripped.startswith(("#", "|", "$$", "~~~"))
+            and not re.match(r"^(?:[>*+\-]|\d+[.)])(?:\s|$)", stripped)
             and not stripped.startswith(("**", "<", "```"))
         )
         if is_section_label:

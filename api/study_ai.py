@@ -128,11 +128,11 @@ def _build_instruction(mode: str) -> str:
             "- Do not repeat Question Map questions verbatim and do not add a Suggested Follow-ups heading outside this block.\n"
             "- Immediately after the closing LEARNING_PATHS tag, output this exact machine-readable block using valid JSON:\n"
             "<YOUR_QUESTION>\n"
-            '{"Question":"...", "Intent":"...", "Learning goal":"..."}\n'
+            '{"Question":"...", "Coverage":"..."}\n'
             "</YOUR_QUESTION>\n"
             "- Question must preserve the user's exact substantive question without conversational filler.\n"
-            "- Intent must explain in one concise sentence what the learner is really trying to understand.\n"
-            "- Learning goal must state in one concise sentence what the learner should be able to explain after the answer.\n"
+            "- Coverage must describe only the concepts actually covered by this Knowledge Structure, not a personal learning goal.\n"
+            "- Never infer the user's motivation, experience, career goals, or intention to complete guided study from a bare topic.\n"
             "- Do not infer that the learner wants programming, coding, implementation, APIs, or developer workflows merely because the subject is technical. Include that intent only when the user's wording or established conversation context explicitly supports it.\n"
             "- Do not answer the question inside this block.\n"
             "- Immediately after the closing YOUR_QUESTION tag, output this exact machine-readable block:\n"
@@ -187,7 +187,7 @@ def _build_instruction(mode: str) -> str:
             "- Keep the directions non-interactive in wording: no invitations to click, choose, or select.\n"
             "- After the closing CONTINUE_JOURNEY tag, write the narrative introduction.\n"
             "- Target roughly 250–400 words.\n"
-            "- Give every card one distinct job: Topic Profile classifies, Your Question interprets intent, Core Explanation answers, and Introduction supplies context.\n"
+            "- Give every card one distinct job: Topic Profile classifies, Your Question preserves the request and states coverage, Core Explanation answers, and Introduction supplies context.\n"
             "- Do not repeat the definition, governing relationship, worked example, learning goal, or step sequence already present in the structured blocks.\n"
             "- Do not preview the Learning Loop or explain how to use the Question Map; those cards must speak for themselves.\n"
             "- Structure the introduction as exactly three short paragraphs beginning with Purpose:, Major areas:, and Who should study this next:.\n"
@@ -294,7 +294,8 @@ def _build_instruction(mode: str) -> str:
             "- Bold the important concepts within the explanatory paragraphs using **term**. Include selective inline emphasis, not just plain prose; use one or two meaningful short phrases per paragraph, without bolding whole sentences.\n"
             "- Use a brief analogy or intuitive question only when it materially improves understanding.\n"
             "- Explain why the answer matters or what tension, consequence, or limitation follows from it.\n"
-            "- Target roughly 220 to 360 words in short readable paragraphs.\n"
+            "- Start from something familiar. Carry one concrete example through the explanation, connecting each new idea to the previous one. Say what changes and what stays the same where useful.\n"
+            "- Complete every part of the question without pausing for confirmation. Let complexity determine length; do not pad or compress.\n"
             "- Do not use headings or equations. When distinct factors would otherwise appear inline as (a), (b), and (c), place them on separate, properly indented Markdown list lines.\n"
             "- Do not add a Question Map, suggested follow-ups, or invitations to continue.\n"
             "- End with a conclusive insight rather than repeating the opening.\n"
@@ -307,12 +308,18 @@ def _build_instruction(mode: str) -> str:
             "Answer the user's exact question through its concrete mechanisms.\n"
             "- State the technical claim directly, then explain how the mechanism works.\n"
             "- Use accepted terminology, named components, variables, equations, or operational stages when relevant.\n"
+            "- Show how one central mechanism works instead of listing methods. For a broad subject, choose one representative example and connect it back to the subject.\n"
+            "- When a quantitative relationship is central (including statistics), unless the user asks for no math, include a governing equation on its own line. Define each symbol, work through a small illustrative calculation with appropriate units, then interpret the result and state an assumption or limit on that interpretation.\n"
+            "- For non-quantitative questions, use a concrete sequence of causes or operations instead. Do not add decorative equations or invent numerical evidence.\n"
+            "- Use the simplest equation that explains the user's topic. For broad applied statistics, demonstrate estimating a population mean from a sample with a standard error, not a survey of techniques or a matrix derivation. Show substitution and distinguish sample variability from uncertainty in the estimate.\n"
+            "- Check arithmetic, units and wording against the equation. In a linear model, a slope is an additive change per input unit, not a multiplication factor. Do not claim guarantees without their conditions.\n"
             "- Distinguish mechanism, evidence, assumptions, limitations, and failure modes where the question requires them.\n"
             "- Use short bold Markdown subheadings only when they help a technical reader scan distinct mechanisms.\n"
             "- Also bold key technical terms within paragraph text using **term**. Bold headings alone are not sufficient: selectively emphasize defining components, mechanisms, and crucial conclusions at first occurrence.\n"
             "- Separate paragraphs with blank lines and indent Markdown lists conventionally, including any nested items.\n"
             "- Prefer compact paragraphs; use a short list only when the information is genuinely sequential.\n"
-            "- Target roughly 220 to 420 words, proportional to the question.\n"
+            "- When math is central and allowed, derive the key relationship from its starting principle before substituting numbers. State which assumptions justify each step, what is held fixed and what can vary. Distinguish exact results from estimates or approximations.\n"
+            "- Otherwise trace the reasoning from evidence to conclusion, distinguishing competing interpretations when relevant. Let the question determine depth, not a word target.\n"
             "- Do not add a Question Map, suggested follow-ups, or a second simplified explanation.\n"
             "- End after the technical answer is complete; do not repeat it in a conclusion.\n"
             "- Never invent precision, sources, current facts, or implementation details.\n"
@@ -1331,6 +1338,19 @@ def study_ai(payload: Union[str, Dict[str, Any]]) -> Dict[str, Any]:
 
     # ---- Build prompt ----
     instruction = _build_instruction(mode) + _processor_accuracy_contract(user_topic) + ACCURACY_CONTRACT + ANSWER_EMPHASIS_CONTRACT
+    if mode in ("clear", "technical"):
+        instruction += (
+            "\nBefore answering, silently check the premise and each example against the "
+            "actual mechanism. Correct false premises directly. Separate class-level "
+            "properties from those of one named example. When listing mechanisms, "
+            "name which agent or structure performs each; never attribute them all "
+            "to one example. Distinguish possible, typical and necessary outcomes. "
+            "State a condition or counterexample when it changes the conclusion. "
+            "Do not turn one psychological explanation into a universal cause, "
+            "historical acceleration into origin, or an analogy into a literal rule. "
+            "Check quantitative claims against the actual structure, units and assumptions. "
+            "If unsure, omit unsupported specifics or state the uncertainty.\n"
+        )
     if profile_context:
         instruction += (
             "\nCANONICAL TOPIC PROFILE (reuse these facts consistently; do not contradict them):\n"

@@ -10,6 +10,17 @@ from api.intent_layer import detect_intent
 from streamlit_app.subject_metadata import normalize_topic_profile
 from streamlit_app.knowledge_map import normalize_map_title, _qualify_map_description
 
+QUESTION_PROGRESSION = """
+The first questions in Foundations, Mechanisms and Applications must work together
+as a short learning sequence even when shown without the other questions:
+1. Establish one essential distinction in familiar terms.
+2. Use that distinction to investigate why or how the result follows.
+3. Ask the learner to apply it to a concrete new case and justify a prediction,
+   decision or interpretation. Then use Pitfalls to probe a boundary or counterexample.
+Each must stand alone. Do not give away the answer in the question, repeat the
+original request, or ask the learner to identify a misconception you already named.
+"""
+
 
 # ------------------------------------------------------------
 # OPTIONAL LLM HOOKS (safe import)
@@ -264,6 +275,28 @@ def _question_map_content_issues(
             ):
                 issues.append(f"{category} item {index} uses a meta-description")
     return issues
+
+
+def _lineage_field(topic: str) -> str:
+    from api.response_strategy import question_intelligence_limit
+    return ('"concept_path": "Write 4 to 6 short textbook terms separated by >. '
+            'Start with the broad academic discipline, then the foundations, '
+            'then the principle needed to understand this particular question, '
+            'ending with the precise concept being asked about. Each step must '
+            'prepare the learner for the next. Test each link: what does the earlier '
+            'idea let us understand about the next? Match the stated difficulty. '
+            'Prefer concrete prerequisites to advanced formalism. Never treat '
+            'neighboring disciplines as parent and child. Use a shared foundation '
+            'for interdisciplinary topics. No parallel fields or unrelated applications.", '
+            f'"learner_steps": "Write {question_intelligence_limit(topic)} distinct self-contained questions in one string '
+            'separated by |. Follow the concept path, not the category order. Match '
+            'Difficulty. Start with a familiar observation or prerequisite, then '
+            'build on the preceding idea one connection at a time. Keep a common '
+            'example. Ask about a mechanism, a prediction, a misconception and '
+            'transfer to a nearby case when relevant. Avoid unsupported premises. '
+            'Use plain language and short questions. Introduce textbook terms in '
+            'context before relying on them. No research detours unless explicitly '
+            'requested. No numbering. End each question with a question mark.",')
 
 
 def _topic_profile_issues(profile: Dict[str, str], topic: str) -> List[str]:
@@ -848,6 +881,7 @@ INTENT ADAPTATION
 - explore: use the balanced learning progression below
 
 QUESTION DESIGN PRINCIPLES
+{QUESTION_PROGRESSION}
 
 The seven categories must form ONE coherent investigation of the exact topic,
 not seven independent lists. Preserve the learner's wording and intent throughout.
@@ -958,6 +992,7 @@ Return STRICT JSON only.
   ],
 
   "topic_profile": {{
+    {_lineage_field(topic)}
     "Entity type": "specific type",
     "Broad field": "specific field",
     "Subject": "complete noun phrase",
@@ -1201,6 +1236,7 @@ Rules:
 - Do not repeat a learning objective within or across categories
 - Orientation defines scope, purpose, neighboring concepts, and significance
 - Foundations covers only genuinely required conceptual or mathematical prerequisites
+{QUESTION_PROGRESSION}
 - Mechanisms decomposes the exact process, causal chain, calculation, or equation
 - Methods & Tools covers implementation, comparison, measurement, testing, and debugging
 - Do not assume programming intent merely because the topic is technical. Include coding,
@@ -1243,6 +1279,7 @@ JSON shape:
     "short sentence about how understanding will progress"
   ],
   "topic_profile": {{
+    {_lineage_field(topic)}
     "Entity type": "specific type",
     "Broad field": "specific field",
     "Subject": "complete noun phrase",
@@ -1725,7 +1762,11 @@ def interrogate(text: str) -> Dict[str, Any]:
                     )
                     normalized_categories["Applications"] = application_items[:5]
 
+            path = topic_profile.pop("concept_path", "")
+            steps = topic_profile.pop("learner_steps", "")
             return {
+                **({"learner_steps": steps} if steps else {}),
+                **({"concept_path": path} if path else {}),
                 "topic": clean_topic,
                 "topic_type": topic_type,
                 "categories": normalized_categories,

@@ -274,26 +274,10 @@ def select_lightweight_questions(
         return []
 
     normalized = (query or "").casefold()
-    if re.match(r"\s*how\b", normalized):
-        preferred = [
-            "Mechanisms", "Methods & Tools", "Foundations", "Applications",
-            "Pitfalls", "Orientation", "Advanced / Future",
-        ]
-    elif re.match(r"\s*why\b", normalized):
-        preferred = [
-            "Foundations", "Mechanisms", "Pitfalls", "Applications",
-            "Methods & Tools", "Orientation", "Advanced / Future",
-        ]
-    elif re.search(r"\b(?:compare|difference|versus|vs\.?|better)\b", normalized):
-        preferred = [
-            "Foundations", "Applications", "Pitfalls", "Mechanisms",
-            "Methods & Tools", "Orientation", "Advanced / Future",
-        ]
-    else:
-        preferred = [
-            "Foundations", "Mechanisms", "Applications", "Pitfalls",
-            "Methods & Tools", "Advanced / Future", "Orientation",
-        ]
+    preferred = [
+        "Foundations", "Mechanisms", "Applications", "Pitfalls",
+        "Methods & Tools", "Advanced / Future", "Orientation",
+    ]
 
     def question_text(item: Any) -> str:
         if isinstance(item, Mapping):
@@ -340,7 +324,14 @@ def select_lightweight_questions(
             seen.add(re.sub(r"[^a-z0-9]+", " ", question.casefold()).strip())
             used_categories.add(category)
 
+    # Keep explicitly requested dimensions, but teach the mechanism before
+    # asking the learner to evaluate its risks. Reserve a slot for it.
+    if selected and len(selected) + 1 >= limit:
+        preferred[:2] = ["Mechanisms", "Foundations"]
+    selected = selected[:limit]
     for category in preferred:
+        if len(selected) >= limit:
+            break
         if category in used_categories:
             continue
         for item in categories.get(category) or []:
@@ -351,9 +342,12 @@ def select_lightweight_questions(
             selected.append(question)
             seen.add(key)
             break
-        if len(selected) >= limit:
-            return selected
 
+    rank = {q: preferred.index(c) if c in preferred else len(preferred)
+            for c, q in all_candidates}
+    selected.sort(key=rank.__getitem__)
+    if len(selected) >= limit:
+        return selected
     # Six categories provide the broad first tier. A genuinely deep topic may
     # earn questions 7–9 from the strongest remaining category candidates.
     for category in preferred:
@@ -396,7 +390,10 @@ def fallback_learning_questions(query: str, limit: int = 6) -> list[str]:
     """Provide stable, diverse next directions when map generation is unavailable."""
 
     normalized = (query or "").casefold()
-    questions: list[str] = []
+    questions: list[str] = [
+        "Which foundational ideas are needed to understand this?",
+        "How do those ideas explain the underlying mechanisms step by step?",
+    ]
     if re.search(r"\b(?:ethical|ethics|moral)\b", normalized):
         questions.append(
             "What ethical boundaries, consent concerns, and questions of fairness shape this topic?"
@@ -405,15 +402,8 @@ def fallback_learning_questions(query: str, limit: int = 6) -> list[str]:
         questions.append(
             "What scientific limitations, safety risks, and unresolved uncertainties matter most?"
         )
-    if re.match(r"\s*why\b", normalized):
-        questions.insert(0, "What underlying mechanisms and competing causes explain this?")
-    elif re.match(r"\s*how\b", normalized):
-        questions.insert(0, "How does the central mechanism work step by step?")
-    else:
-        questions.insert(0, "What are the foundational ideas needed to understand this clearly?")
-
     general = (
-        "How does this appear in a concrete real-world example?",
+        "How would you apply this to a real case and check your conclusion?",
         "What trade-offs, exceptions, or common misconceptions should be considered?",
         "How do researchers or practitioners evaluate whether it works as intended?",
         "Which assumptions does this explanation depend on?",

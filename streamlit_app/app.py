@@ -47,6 +47,8 @@ from streamlit_app.account_settings import show_account_settings
 
 import requests
 import streamlit as st
+from streamlit_app.initial_answer_format import guided_questions, normalize_lists, visible_profile
+from streamlit_app.conceptual_lineage import render_lineage
 import streamlit.components.v1 as components
 import streamlit_app.learning_flow as learning_flow
 import streamlit_app.qc_ui as qc_ui
@@ -5137,6 +5139,8 @@ def split_answer_and_embedded_followups(text: str) -> tuple[str, list[str]]:
 
 
 def render_topic_profile(rows: list[tuple[str, str]], compact: bool = False) -> None:
+    if compact and rows:
+        rows = visible_profile(rows)
     if not rows:
         return
 
@@ -7807,6 +7811,7 @@ def page_new_chat() -> None:
                             view_name: str,
                             answer_text: str,
                         ) -> None:
+                            answer_text = normalize_lists(answer_text)
                             lettered_points = re.findall(
                                 r"(?<!\w)\(([a-z])\)\s+",
                                 answer_text,
@@ -8262,6 +8267,9 @@ def page_new_chat() -> None:
                         _render_response_copy()
                     with profile_col:
                         render_topic_profile(topic_profile, compact=True)
+                        if human_guided_ia and not is_knowledge_structure and response_prompt:
+                            render_lineage(response_card_key, response_prompt, topic_profile, text,
+                                           payload_info.get("knowledge_structure_data") or {})
                 else:
                     if topic_profile:
                         render_topic_profile(topic_profile)
@@ -10853,6 +10861,7 @@ def page_new_chat() -> None:
                         data.get("categories") or {},
                         limit=question_limit,
                     )
+                    lightweight_questions = guided_questions(data, question_limit, lightweight_questions)
                     direct_payload = {
                         "prompt": display_topic_text,
                         "text": direct_text,

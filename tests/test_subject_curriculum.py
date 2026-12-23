@@ -318,10 +318,10 @@ class GenerationTests(unittest.TestCase):
         outline_data = {
             "chapters": [
                 {"title": "Foundations", "objectives": ["Define the field", "Understand prerequisites"]},
-                {"title": "Methods", "objectives": ["Compare methods"]},
+                {"title": "Methods", "objectives": ["Compare methods", "Evaluate predictions"]},
             ]
         }
-        with patch.object(qc, "_json_result", return_value=outline_data):
+        with patch.object(qc, "_json_result", side_effect=[outline_data, {"gaps": []}]):
             outline = qc.generate_subject_outline("Machine Learning")
         self.assertEqual([chapter["id"] for chapter in outline["chapters"]], ["chapter-1", "chapter-2"])
         self.assertIsNone(outline["chapters"][0]["questions"])

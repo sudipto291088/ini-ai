@@ -55,27 +55,12 @@ def classify_context(text: str) -> Dict[str, Any]:
     if not normalized:
         return {"response_mode": "question_map", "context_intent": "learning"}
 
-    # Scientific and engineering topics frequently contain words such as
-    # "error", "failure", or "correction" without describing a broken user
-    # system. Keep definition/mechanism questions in the learning pipeline;
-    # practical repair wording below can still select troubleshooting.
-    conceptual_error_topic = bool(
-        re.match(r"^(?:what\s+(?:is|are)|explain|define|how\s+(?:does|do))\b", normalized)
-        and re.search(
-            r"\b(?:error\s+correction|error-correct(?:ing|ion)|error\s+detection|"
-            r"error\s+rate|failure\s+mode|errors?\b.{0,80}\b(?:detect(?:ed|ion)?|"
-            r"repair(?:ed)?|correct(?:ed|ion)?))\b",
-            normalized,
-        )
-        and not re.search(
-            r"\b(?:my|our|fix\s+(?:it|this)|how\s+do\s+i\s+fix|not\s+working|"
-            r"doesn't\s+work|does\s+not\s+work|crash(?:ed|ing)?|"
-            r"traceback|exception)\b",
-            normalized,
-        )
-    )
-    if conceptual_error_topic:
-        return {"response_mode": "question_map", "context_intent": "learning"}
+    # Subject vocabulary is not an incident report. Require practical intent
+    # before letting ambiguous nouns override an educational question.
+    educational = bool(re.match(
+        r"^(?:(?:can|could|would) you |please )*(?:what|why|when|where|which|"
+        r"how|explain|describe|define|compare|contrast|teach|discuss)\b", normalized
+    ))
 
     integration_target = _mcp_integration_target(normalized)
 
@@ -86,7 +71,9 @@ def classify_context(text: str) -> Dict[str, Any]:
     # explicitly repairable problem.
     explicit_repair_request = bool(
         re.search(
-            r"\b(?:fix|repair|resolve|debug|diagnose|troubleshoot)\b|"
+            r"^(?:please )?(?:fix|repair|resolve|debug|diagnose|troubleshoot)\b|"
+            r"\b(?:i|we|you|to|help me|please) (?:fix|repair|resolve|debug|diagnose|troubleshoot)\b|"
+            r"\b(?:fix|repair|resolve|debug|diagnose|troubleshoot) (?:it|this|my|our)\b|"
             r"\b(?:not working|doesn['’]?t work|does not work|went wrong|"
             r"keeps? (?:failing|crashing)|won['’]?t (?:run|start|work))\b",
             normalized,
@@ -94,11 +81,22 @@ def classify_context(text: str) -> Dict[str, Any]:
     )
     owned_or_observed_symptom = bool(
         re.search(
-            r"\b(?:my|our|this|the)\b.{0,45}"
-            r"\b(?:error|failure|failed|crash(?:ed|ing)?|broken)\b",
+            r"\b(?:i|we) (?:get|got|see|saw|encountered|am getting|are getting)\b.{0,45}"
+            r"\b(?:errors?|exceptions?|failure|crash)\b|"
+            r"\b(?:my|our|this|the)\b.{0,45}\b(?:throws?|returns?|shows?|gives?|reports?|has) "
+            r"(?:(?:an?|the|this|me|\d+) ){0,3}(?:error|exception|failure)\b|"
+            r"\b(?:my|our|this)\b.{0,45}\b(?:failed|fails|crash(?:es|ed|ing)?|broken)\b|"
+            r"\b(?:this error|error (?:message|code)[: ])",
             normalized,
         )
     )
+
+    if (educational and not (explicit_repair_request or owned_or_observed_symptom
+            or integration_target or re.search(
+                r"\b(?:install|set up|configure|setup|add mcp|add an mcp|run locally|"
+                r"code (?:is )?failing|script is failing|traceback \(most recent call last\))\b",
+                normalized))):
+        return {"response_mode": "question_map", "context_intent": "learning"}
 
     context_intent = "learning"
     if any(_contains_cue(normalized, cue) for cue in DEBUGGING_CUES):

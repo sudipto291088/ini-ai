@@ -562,7 +562,7 @@ def generate_dynamic_answer_result(
     # their own curriculum context. Generic topic retrieval adds latency and can
     # distract from the requested structured sequence; ordinary IA is unchanged.
     retrieval_free_modes = {
-        "warmup", "qc_subject_scope", "qc_outline", "qc_chapter_questions", "qc_answer",
+        "warmup", "qc_subject_scope", "qc_outline", "qc_chapter_questions", "qc_answer", "lineage",
     }
     if not (isinstance(meta, dict) and str(meta.get("mode") or "").lower() in retrieval_free_modes):
         # Independent public lookups run together so additional sources do not
@@ -650,7 +650,7 @@ def generate_dynamic_answer_result(
 
     answer_token_limit = INI_LLM_MAX_TOKENS
     if expects_json and isinstance(meta, dict) and str(meta.get("mode") or "").lower() in {
-        "qc_outline", "qc_chapter_questions",
+        "qc_outline", "qc_chapter_questions", "interrogate_questions_only", "interrogate_questions_rescue",
     }:
         answer_token_limit = max(answer_token_limit, 6000)
 
@@ -715,7 +715,6 @@ def generate_dynamic_answer_result(
         if resp.status_code != 200:
             print("\n===== OPENAI HTTP ERROR =====")
             print("STATUS:", resp.status_code)
-            print("BODY:", resp.text[:4000])
             print("===== END HTTP ERROR =====\n")
             return {
                 "answer": "",
@@ -731,10 +730,6 @@ def generate_dynamic_answer_result(
             }
 
         data = resp.json()
-
-        print("\n===== RAW OPENAI RESPONSE =====")
-        print(data)
-        print("===== END RESPONSE =====\n")
 
         # Normalize immediately (first pass)
         text = _normalize_text(_extract_output_text(data).strip())
@@ -773,9 +768,6 @@ def generate_dynamic_answer_result(
 
         text = _postprocess_text(text)
 
-        print("\n===== EXTRACTED TEXT =====")
-        print(text[:3000] if text else "EMPTY_TEXT")
-        print("===== END EXTRACTED TEXT =====\n")
 
         return {
             "answer": text,

@@ -434,8 +434,14 @@ Purpose: A partial response."""
         self.assertEqual(study_module._normalize_mode("mechanism"), "technical")
         self.assertIn("connected line of reasoning", clear)
         self.assertIn("conclusive insight", clear)
+        self.assertIn("one concrete example", clear)
+        self.assertIn("derive the key relationship", technical)
         self.assertIn("concrete mechanisms", technical)
         self.assertIn("accepted terminology", technical)
+        self.assertIn("governing equation", technical)
+        self.assertIn("interpret the result", technical)
+        self.assertIn("non-quantitative", technical)
+        self.assertIn("Do not use headings or equations", clear)
         self.assertNotEqual(clear, technical)
 
     def test_continuation_context_preserves_opening_and_ending(self) -> None:

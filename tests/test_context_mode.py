@@ -47,6 +47,13 @@ class ContextAwareResponseModeTests(unittest.TestCase):
 
     def test_error_vocabulary_in_compound_learning_queries_is_not_troubleshooting(self):
         prompts = (
+            "Why does increasing the sample size reduce the standard error but not necessarily the standard deviation?",
+            "How does the heart respond to heart failure?",
+            "Why did the stock market crash in 1929?",
+            "What is an exception in Python?",
+            "How do enzymes repair damaged DNA?",
+            "Explain the error in a measurement.",
+            "What happens when a chemical bond is broken?",
             "How do neural networks learn from errors, and what roles do backpropagation and gradient descent play?",
             "How does measurement error affect a confidence interval, and how should uncertainty be reported?",
             "What are common failure modes in bridge design, and how do engineers account for them?",
@@ -59,6 +66,10 @@ class ContextAwareResponseModeTests(unittest.TestCase):
                 self.assertEqual(result["context_intent"], "learning")
 
     def test_observed_error_still_selects_troubleshooting(self):
+        for prompt in ("Why does the app return an error?", "Why is my browser crashing?",
+                       "I got an error while saving.", "How can I fix the broken link?"):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(classify_context(prompt)["context_intent"], "troubleshooting")
         result = classify_context("My training job has an error and keeps failing.")
         self.assertEqual(result["response_mode"], "carm")
         self.assertEqual(result["context_intent"], "troubleshooting")

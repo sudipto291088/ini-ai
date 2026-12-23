@@ -35,8 +35,8 @@ def trail_actions(prompt: str, answer: str, payload: dict[str, Any]) -> list[dic
         )
     else:
         specs = (
-            ("example", "Make it concrete", f"Follow {focus} through one worked example.", "footprint"),
-            ("connect", "Connect the ideas", f"See how {focus} connects to the bigger picture.", "account_tree"),
+            ("example", "Make it concrete", f"A worked example: {focus}", "footprint"),
+            ("connect", "Connect the ideas", f"The bigger picture: {focus}", "account_tree"),
             ("practice", "Put it to the test", "One question about this explanation. Your reasoning first.", "quiz"),
         )
         if payload.get("learning_trail_action_kind") == "example":

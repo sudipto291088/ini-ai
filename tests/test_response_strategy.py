@@ -197,6 +197,10 @@ class ResponseStrategyTests(unittest.TestCase):
         )
 
     def test_lightweight_questions_are_intellectually_diverse(self):
+        for query in ("Why does ice float?", "How does ice float?", "Compare ice and water"):
+            categories = {c: [c + "?"] for c in ("Pitfalls", "Applications", "Mechanisms", "Foundations")}
+            self.assertEqual(select_lightweight_questions(query, categories),
+                             ["Foundations?", "Mechanisms?", "Applications?"])
         categories = {
             "Foundations": [{"question": "What problem does Docker solve?"}],
             "Mechanisms": [{"question": "What happens when a container starts?"}],
@@ -238,7 +242,9 @@ class ResponseStrategyTests(unittest.TestCase):
             limit=6,
         )
         self.assertEqual(len(questions), 6)
-        self.assertIn("mechanisms", questions[0])
+        self.assertIn("foundational", questions[0])
+        self.assertIn("mechanisms", questions[1])
+        self.assertIn("apply", questions[2])
 
     def test_question_intelligence_uses_three_six_nine_model(self):
         self.assertEqual(question_intelligence_limit("What is Docker?"), 3)
