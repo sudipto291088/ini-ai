@@ -6,6 +6,7 @@ from pathlib import Path
 import requests
 import streamlit as st
 from streamlit_app.initial_answer_format import lineage_preview
+from streamlit_app.subject_metadata import estimation_path
 
 
 PROMPT = """Build a conceptual lineage for a beginner, not a syllabus.
@@ -70,7 +71,7 @@ _view = st.components.v2.component(
 
 @st.fragment
 def render_lineage(card, question, rows, answer, data):
-    preview = lineage_preview(dict(rows), data, answer)
+    preview = estimation_path(question) or lineage_preview(dict(rows), data, answer)
     token = hashlib.sha256((question + "\0" + answer).encode()).hexdigest()
     cache = st.session_state.setdefault("_lineage_maps", {})
     key = f"lineage_{card}_{token}"

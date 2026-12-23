@@ -42,8 +42,39 @@ def canonical_subject(text: str) -> str:
     return value or "Requested topic"
 
 
+def estimation_path(text: str) -> list[str]:
+    """Use the quantity being estimated, not a generic question opener."""
+    text = " ".join((text or "").casefold().split())
+    if not re.search(r"\b(?:unbiased|biased|bias|biases|bessel['’]s correction)\b", text):
+        return []
+    mean = re.search(r"\bsample means?\b", text)
+    if re.search(r"\bsample standard deviations?\b", text):
+        subject = ("Bias in the sample mean and standard deviation" if mean
+                   else "Bias in the sample standard deviation")
+        return ["Statistics", "Sampling distributions", "Expected value",
+                "Sample variance", "Square root and Jensen’s inequality", subject]
+    if re.search(r"\bsample variances?\b", text):
+        return ["Statistics", "Sampling distributions", "Expected value",
+                "Degrees of freedom", "Bias in sample variance estimation"]
+    if mean and re.search(r"\b(?:estimator|population mean|unbiased)\b", text):
+        return ["Statistics", "Sampling distributions", "Expected value",
+                "Linearity of expectation", "Bias in sample mean estimation"]
+    return []
+
+
 def subject_metadata(text: str) -> dict[str, str]:
     text = text.casefold()
+    path = estimation_path(text)
+    if path:
+        return {
+            "Subject": path[-1],
+            "Entity type": "Statistical concept",
+            "Broad field": "Statistics",
+            "Research area": "Statistical inference",
+            "Related topics": "; ".join([*path[1:-1], "Estimator bias"]),
+            "Prerequisites": "Population and sample; arithmetic mean; variance; basic probability",
+            "Difficulty": "Intermediate",
+        }
     entries = (
         (r"\bcrisp[\s-]?dm\b", {
             "Subject": "CRISP-DM",
@@ -94,6 +125,9 @@ def fallback_subject_metadata(text: str) -> dict[str, str]:
     subject = canonical_subject(text)
     evidence = f" {subject.casefold()} "
     families = (
+        (("statistics", "statistical inference", "sample mean", "sample variance",
+          "standard deviation", "central limit theorem", "confidence interval"),
+         "Statistical concept", "Statistics"),
         (("machine learning", "neural", "data science", "regression", "classification",
           "principal component", " pca ", "transfer learning", "pretraining"),
          "Data-science concept", "Data Science / Machine Learning"),
@@ -104,7 +138,7 @@ def fallback_subject_metadata(text: str) -> dict[str, str]:
          "Scientific concept", "Physics"),
         (("chemistry", "chemical", "molecule", "reaction", "polymer"),
          "Scientific concept", "Chemistry"),
-        (("biology", "cell", "genetic", "gene", "ecology", "organism"),
+        (("biology", "cell", "genetic", "genetics", "gene", "ecology", "organism"),
          "Scientific concept", "Biology / Life Sciences"),
         (("economics", "inflation", "market", "finance", "accounting"),
          "Economic concept", "Economics / Finance"),
@@ -119,7 +153,8 @@ def fallback_subject_metadata(text: str) -> dict[str, str]:
     )
     entity_type, broad_field = "Topic or concept", "General knowledge"
     for markers, candidate_type, candidate_field in families:
-        if any(marker in evidence for marker in markers):
+        if any(re.search(r"\b" + re.escape(marker.strip()) + r"s?\b", evidence)
+               for marker in markers):
             entity_type, broad_field = candidate_type, candidate_field
             break
     return {
@@ -181,6 +216,7 @@ def normalize_topic_profile(
 
 
 __all__ = [
+    "estimation_path",
     "canonical_subject",
     "fallback_subject_metadata",
     "normalize_topic_profile",

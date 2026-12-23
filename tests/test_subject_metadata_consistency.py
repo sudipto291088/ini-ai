@@ -1,13 +1,38 @@
 import json
 import unittest
 
-from streamlit_app.subject_metadata import subject_metadata
+from streamlit_app.subject_metadata import (
+    subject_metadata, estimation_path, fallback_subject_metadata, normalize_topic_profile,
+)
 from streamlit_app.response_profile import build_response_profile
 from streamlit_app.knowledge_map import compact_knowledge_map_projection, _clean_anchor, _qualify_map_description
 from streamlit_app.topic_profile import extract_topic_profile
 
 
 class SubjectMetadataConsistencyTests(unittest.TestCase):
+    def test_bias_comparison(self):
+        query = ("Why is the sample mean an unbiased estimator of the population mean, "
+                 "but the sample standard deviation generally a biased estimator "
+                 "of the population standard deviation?")
+        path = estimation_path(query)
+        stale = {"Broad field": "Biology / Life Sciences", "Subject": query,
+                 "Related topics": "Definitions of " + query}
+        for profile in (dict(build_response_profile(query, intent="topic_explore")),
+                        normalize_topic_profile(stale, query)):
+            self.assertEqual(profile["Broad field"], "Statistics")
+            self.assertEqual(path[0], profile["Broad field"])
+            self.assertEqual(path[-1], profile["Subject"])
+            self.assertLess(len(profile["Subject"]), 60)
+            self.assertIn("Jensen", profile["Related topics"])
+            self.assertNotIn(query, profile["Related topics"])
+
+    def test_markers_are_words(self):
+        field = lambda q: fallback_subject_metadata(q)["Broad field"]
+        self.assertEqual(field("How do genes affect cells?"), "Biology / Life Sciences")
+        self.assertEqual(field("How are prices generally set in markets?"), "Economics / Finance")
+        self.assertEqual(field("Why are rewards generally helpful?"), "General knowledge")
+        self.assertEqual(field("What is the central limit theorem?"), "Statistics")
+
     def test_shared_profiles_and_map(self):
         queries = [
             "How does an operating system manage multiple programs at the same time?",
