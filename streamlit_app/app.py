@@ -31,6 +31,7 @@ recognised_subject = subject_choice_ui.recognised_subject
 render_subject_choice = subject_choice_ui.render_subject_choice
 abbreviation_module = importlib.import_module("api.abbreviation_clarification")
 from api.topic_meaning import resolve_term, view_request
+from api.meaning_resolution import inspect_query
 if not hasattr(abbreviation_module, "SENSES"):
     abbreviation_module = importlib.reload(abbreviation_module)
 abbreviation_clarification = abbreviation_module.abbreviation_clarification
@@ -4464,6 +4465,7 @@ def _reset_new_chat_state() -> None:
     st.session_state.chat_branch_history = []
     st.session_state.chat_branch_answers = []
     st.session_state.chat_query_log = []
+    st.session_state.pop("_ini_meaning_choice", None)
     st.session_state.chat_pending_discussion_action = None
     st.session_state.chat_active_discussion = None
     st.session_state.chat_active_carm_context = None
@@ -13800,6 +13802,47 @@ def page_new_chat() -> None:
             unsafe_allow_html=True,
         )
 
+    def _submit_learning_query(prompt, action, *, chosen=False):
+        """Resolve before curriculum/subject routing, for both composers."""
+        prompt = prompt.strip()
+        if not prompt:
+            return
+        st.session_state.pop("_ini_meaning_choice", None)
+        st.session_state.pop("_ini_subject_choice", None)
+        if not chosen and not _local_conversation_answer(
+                prompt, st.session_state.get("chat_user_profile") or {}):
+            previous = ""
+            if _session_has_existing_timeline():
+                previous = _latest_meaningful_chat_topic()
+                branches = st.session_state.chat_branch_answers or []
+                last = branches[-1] if branches else {}
+                payload = st.session_state.chat_root_direct_answer
+                if branches:
+                    payload = last.get("direct_answer") if isinstance(last, dict) else None
+                if isinstance(payload, dict):
+                    profile = payload.get("topic_profile") or {}
+                    if payload.get("response_mode") == "conversation":
+                        previous = ""
+                    elif isinstance(profile, dict) and profile.get("Subject"):
+                        previous = str(profile["Subject"]) + " — " + previous
+            with st.spinner("Checking context…"):
+                choices = inspect_query(st.session_state.api_base, prompt, previous)
+            if len(choices) > 1:
+                st.session_state._ini_meaning_choice = {
+                    "owner": st.session_state.visitor_id, "chat": st.session_state.chat_active_id,
+                    "prompt": prompt, "action": action, "choices": choices,
+                }
+                st.session_state.nc_started = True
+                _advance_new_chat_composer()
+                st.rerun()
+            if choices:
+                prompt = choices[0]["query"]
+        if not qc_ui.maybe_start_qc(
+            prompt, action, st.session_state.visitor_id, st.session_state.api_base,
+            _attach_curriculum_to_new_chat, _advance_new_chat_composer,
+        ):
+            _queue_new_chat_request(prompt, action)
+
     def _render_new_chat_bottom_uib() -> None:
         run = False
         illustrate_run = False
@@ -13839,18 +13882,10 @@ def page_new_chat() -> None:
                     )
 
         if illustrate_run:
-            _queue_new_chat_request(
-                bottom_prompt,
-                "illustrate",
-            )
+            _submit_learning_query(bottom_prompt, "illustrate")
 
         if run:
-            if not qc_ui.maybe_start_qc(
-                bottom_prompt, "interrogate", st.session_state.visitor_id,
-                st.session_state.api_base, _attach_curriculum_to_new_chat,
-                _advance_new_chat_composer,
-            ):
-                _queue_new_chat_request(bottom_prompt, "interrogate")
+            _submit_learning_query(bottom_prompt, "interrogate")
 
     # Keep composer styling alive before any slow/streamed timeline rendering.
     # Otherwise the previous-run UIB briefly reverts to a faint inline form
@@ -13893,6 +13928,28 @@ def page_new_chat() -> None:
             st.rerun()
         except Exception as e:
             st.error(f"Error auto-running chat FUQ: {e}")
+
+    meaning_choice = st.session_state.get("_ini_meaning_choice")
+    if meaning_choice:
+        if (meaning_choice["owner"] != st.session_state.visitor_id
+                or meaning_choice["chat"] != st.session_state.chat_active_id):
+            st.session_state.pop("_ini_meaning_choice", None)
+        else:
+            st.text(meaning_choice["prompt"])
+            rows = [dict(action=str(i), title=item["label"], description="",
+                         icon="arrow_forward", query=item["query"])
+                    for i, item in enumerate(meaning_choice["choices"])]
+            selected = render_trail_rows(rows, "disambiguate-" + meaning_choice["prompt"],
+                                         heading="Which meaning did you have in mind?")
+            if selected:
+                _submit_learning_query(selected["query"], meaning_choice["action"], chosen=True)
+            if st.button("Cancel", key="cancel_meaning_choice", type="tertiary"):
+                st.session_state.pop("_ini_meaning_choice", None)
+                if not _session_has_existing_timeline():
+                    st.session_state.nc_started = False
+                st.rerun()
+            _render_new_chat_bottom_uib()
+            return
 
     subject_choice = st.session_state.get("_ini_subject_choice")
     if isinstance(subject_choice, dict):
@@ -14023,16 +14080,11 @@ def page_new_chat() -> None:
             # footer, before any synchronous answer or curriculum work.
             landing_slot.empty()
             if illustrate_run:
-                _queue_new_chat_request(top_prompt, "illustrate")
+                _submit_learning_query(top_prompt, "illustrate")
             elif explore_topic:
                 _queue_new_chat_request(explore_topic, "interrogate")
             elif run:
-                if not qc_ui.maybe_start_qc(
-                    top_prompt, "interrogate", st.session_state.visitor_id,
-                    st.session_state.api_base, _attach_curriculum_to_new_chat,
-                    _advance_new_chat_composer,
-                ):
-                    _queue_new_chat_request(top_prompt, "interrogate")
+                _submit_learning_query(top_prompt, "interrogate")
     elif not pending_new_chat_request:
         active_chat_title = (st.session_state.chat_root_topic or "").strip()
         if st.session_state.chat_branch_answers:

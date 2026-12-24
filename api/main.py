@@ -25,6 +25,11 @@ class TopicIn(BaseModel):
     topic: str
 
 
+class MeaningIn(BaseModel):
+    query: str = Field(min_length=1, max_length=12000)
+    previous: str = Field(default="", max_length=400)
+
+
 class QCChapterIn(BaseModel):
     outline: Dict
     chapter_id: str
@@ -117,6 +122,20 @@ def root():
 def interrogate_route(payload: TopicIn):
     topic = (payload.topic or "").strip()
     return interrogate(topic)
+
+
+@app.post("/meaning")
+def meaning_route(payload: MeaningIn):
+    from api.meaning_resolution import classify, alternatives
+    result = classify(payload.query, payload.previous)
+    if not result:
+        raise HTTPException(503, "Meaning check unavailable")
+    choices = alternatives(payload.query, result)
+    if result.get("decision") == "clear":
+        return {"decision": "clear", "term": "", "meanings": []}
+    if not choices or (len(choices) == 1 and not payload.previous.strip()):
+        raise HTTPException(503, "Meaning check inconclusive")
+    return result
 
 
 @app.post("/qc/assess")
