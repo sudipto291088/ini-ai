@@ -30,7 +30,8 @@ if getattr(subject_choice_ui, "SUBJECT_CHOICE_VERSION", 0) < 4:
 recognised_subject = subject_choice_ui.recognised_subject
 render_subject_choice = subject_choice_ui.render_subject_choice
 abbreviation_module = importlib.import_module("api.abbreviation_clarification")
-if not hasattr(abbreviation_module, "clarification_choices"):
+from api.topic_meaning import resolve_term, view_request
+if not hasattr(abbreviation_module, "SENSES"):
     abbreviation_module = importlib.reload(abbreviation_module)
 abbreviation_clarification = abbreviation_module.abbreviation_clarification
 clarification_ui = importlib.import_module("streamlit_app.clarification_choices")
@@ -177,7 +178,10 @@ if getattr(capability_boundary, "CAPABILITY_BOUNDARY_VERSION", 0) < 3:
     capability_boundary = importlib.reload(capability_boundary)
 assess_capability = capability_boundary.assess_capability
 import api.conversation_interpreter as conversation_interpreter
-from api.conversation_engine import conversational_followup
+conversation_engine = importlib.import_module("api.conversation_engine")
+if not hasattr(conversation_engine, "conversational_followup"):
+    conversation_engine = importlib.reload(conversation_engine)
+conversational_followup = conversation_engine.conversational_followup
 
 if (
     not hasattr(conversation_interpreter, "should_preserve_conversation_context")
@@ -7779,18 +7783,23 @@ def page_new_chat() -> None:
                             '<span class="ini-layered-answer-surface"></span>',
                             unsafe_allow_html=True,
                         )
-                        answer_views_key = f"{response_card_key}_answer_views"
+                        view_topic, view_profile = view_request(response_payload, topic_profile)
+                        view_identity = (view_topic, view_profile.get("Subject"), view_profile.get("Broad field"))
+                        answer_views_key = f"{response_card_key}_answer_views_{view_identity!r}"
                         answer_views = st.session_state.setdefault(
                             answer_views_key,
                             {},
                         )
                         persisted_views = response_payload.get("answer_views")
                         legacy_emphasis = response_payload.get("answer_emphasis_version") != 1
-                        if legacy_emphasis:
+                        saved_identity = response_payload.get("view_identity")
+                        if legacy_emphasis or (saved_identity != list(view_identity) and (
+                                saved_identity or abbreviation_clarification(response_payload.get("prompt", "")))):
                             answer_views.clear()
                             persisted_views = {}
                             response_payload["answer_views"] = {}
                             response_payload["answer_emphasis_version"] = 1
+                        response_payload["view_identity"] = list(view_identity)
                         if isinstance(persisted_views, dict):
                             for view_name, view_text in persisted_views.items():
                                 if str(view_text or "").strip():
@@ -7968,7 +7977,8 @@ def page_new_chat() -> None:
                                 if not answer_views.get("clear"):
                                     with st.spinner("Shaping a clear explanation..."):
                                         clear_response = fetch_study_full(
-                                            str(response_payload.get("prompt") or ""),
+                                            view_topic,
+                                            profile_context=view_profile,
                                             mode="clear",
                                             max_rounds=1,
                                         )
@@ -7993,7 +8003,8 @@ def page_new_chat() -> None:
                                 if not answer_views.get("technical"):
                                     with st.spinner("Building the technical explanation..."):
                                         technical_response = fetch_study_full(
-                                            str(response_payload.get("prompt") or ""),
+                                            view_topic,
+                                            profile_context=view_profile,
                                             mode="technical",
                                             max_rounds=1,
                                         )
@@ -9730,6 +9741,10 @@ def page_new_chat() -> None:
             semantic_topic_text,
             active_learning_topic,
         )
+        resolved_term = "" if forced_ks_topic or learning_trail_action else resolve_term(
+            display_topic_text, _latest_meaningful_chat_topic()
+        )
+        semantic_topic_text = resolved_term or semantic_topic_text
         semantic_intent = detect_intent(semantic_topic_text)
         self_contained_request = is_self_contained_request(
             display_topic_text, semantic_intent,
@@ -10177,7 +10192,7 @@ def page_new_chat() -> None:
                             learning_trail_action["answer"],
                         ),
                     }
-                elif abbreviation_clarification(display_topic_text):
+                elif abbreviation_clarification(display_topic_text) and not resolved_term:
                     data = {
                         "categories": {}, "followups": [],
                         "intent": "abbreviation_clarification",
@@ -10542,7 +10557,8 @@ def page_new_chat() -> None:
                             display_topic_text
                         )
                         direct_resp = fetch_study_full(
-                            display_topic_text,
+                            resolved_term or display_topic_text,
+                            profile_context=data.get("topic_profile"),
                             mode="clear",
                             max_rounds=1,
                         )
@@ -10551,7 +10567,7 @@ def page_new_chat() -> None:
                         ).strip()
                         followups = _dedupe_followups([
                             *(direct_resp.get("followups") or []),
-                            *fallback_learning_questions(display_topic_text, limit=question_limit),
+                            *fallback_learning_questions(resolved_term or display_topic_text, limit=question_limit),
                         ])[:question_limit]
                         direct_payload = {
                             "prompt": display_topic_text,
@@ -10577,7 +10593,7 @@ def page_new_chat() -> None:
                             "question_intelligence_count": len(followups),
                             "needs_clarification": False,
                             "suppress_profile": False,
-                            "profile_prompt": display_topic_text,
+                            "profile_prompt": resolved_term or display_topic_text,
                             "topic_profile": data.get("topic_profile"),
                             "knowledge_structure_available": True,
                             "knowledge_structure_topic": (
@@ -10694,7 +10710,7 @@ def page_new_chat() -> None:
                         "context_intent": context_intent,
                         "show_followups": show_followups,
                         "needs_clarification": bool(data.get("needs_clarification")),
-                        "profile_prompt": data.get("profile_prompt") or (
+                        "profile_prompt": resolved_term or data.get("profile_prompt") or (
                             recommended_topic
                             if recommended_topic
                             else qm_discussion_topic
@@ -10844,10 +10860,10 @@ def page_new_chat() -> None:
                 st.session_state.chat_pending_context_clarification = None
                 st.session_state.chat_active_carm_context = None
                 resolved_learning_topic = str(
-                    data.get("topic") or semantic_topic_text
+                    resolved_term or data.get("topic") or semantic_topic_text
                 ).strip()
                 ks_suitability = assess_ks_suitability(
-                    display_topic_text,
+                    resolved_term or display_topic_text,
                     data,
                 )
                 explicit_qm_request = explicit_question_map_request
@@ -10861,7 +10877,7 @@ def page_new_chat() -> None:
                     # conversation and reveal the full KS only on request.
                     response_learning_prompt = (
                         resolved_learning_topic
-                        if initial_answer_format_requested
+                        if initial_answer_format_requested or resolved_term
                         else display_topic_text
                     )
                     direct_resp = fetch_study_full(

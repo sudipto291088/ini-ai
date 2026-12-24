@@ -31,7 +31,7 @@ class AbbreviationClarificationTests(unittest.TestCase):
     def test_ui_guard_precedes_context_and_provider_generation(self):
         source = (Path(__file__).parents[1] / "streamlit_app/app.py").read_text(encoding="utf-8")
         self.assertIn('and not abbreviation_clarification(topic_text)', source)
-        self.assertIn('if abbreviation_clarification(display_topic_text):', source)
+        self.assertIn('if abbreviation_clarification(display_topic_text) and not resolved_term:', source)
         self.assertIn('"needs_clarification": False, "suppress_profile": True', source)
         self.assertIn('abbreviation_clarification(prompt)\n            or _local_conversation_answer', source)
         self.assertIn('is_meaning_check = payload_info.get("intent") == "abbreviation_clarification"', source)
