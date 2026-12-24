@@ -51,36 +51,50 @@ class MeaningTests(unittest.TestCase):
 
 
 class MeaningUI(unittest.TestCase):
-    def app(self, owner="A"):
+    def test_skipped_choices_are_independent_turns(self):
         source = (Path(__file__).parents[1] / "streamlit_app/app.py").read_text("utf-8")
-        start = source.index("    meaning_choice = st.session_state.get(")
-        end = source.index("    subject_choice = st.session_state.get(", start)
+        start = source.index('    submitted_text = ""\n\n    def _submitted_text')
+        end = source.index("    def _render_new_chat_bottom_uib", start)
         script = """
 import streamlit as st
+from types import SimpleNamespace
 from streamlit_app.learning_trail import render_trail_rows
-def _render_new_chat_bottom_uib(): pass
-def _session_has_existing_timeline(): return False
-def _submit_learning_query(query, action, chosen):
-    st.session_state.result = (query, action, chosen)
-if "ready" not in st.session_state:
-    st.session_state.ready = True
-    st.session_state.visitor_id = "A"
-    st.session_state.chat_active_id = "one"
-    st.session_state._ini_meaning_choice = dict(owner=OWNER, chat="one", prompt="Explain bass",
-        action="illustrate", choices=[dict(label="Bass fish",query="Explain bass fish"),
-                                     dict(label="Bass guitar",query="Explain bass guitar")])
+s = st.session_state
+s.setdefault("chat", {})
+s.setdefault("chat_root_direct_answer", None)
+s.setdefault("chat_branch_answers", [])
+s.setdefault("log", [])
+s.api_base = s.visitor_id = "test"
+qc_ui = SimpleNamespace(learning_subject_candidate=lambda x: "", maybe_start_qc=lambda *a: False)
+def now_label(): return "now"
+def _render_nc_user_bubble(prompt, *args, **kwargs): s.visible = prompt
+def _record_chat_query(prompt, action): s.log.append(prompt)
+def _persist_new_chat_session(): s.saved = list(s.log)
+def _session_has_existing_timeline(): return bool(s.chat_root_direct_answer)
+def _append_nc_message(prompt, turn): s.chat_branch_answers.append(dict(direct_answer=turn))
+def _advance_new_chat_composer(): pass
+def _local_conversation_answer(*args): return None
+def _latest_meaningful_chat_topic(): return "last"
+def _attach_curriculum_to_new_chat(): pass
+def _queue_new_chat_request(prompt, action): s.result = (prompt, action)
+def inspect_query(base, prompt, previous):
+    assert s.visible == s.saved[-1] == prompt
+    return [dict(label=i, query=prompt + i) for i in (" A", " B")]
 def run():
-""".replace("OWNER", repr(owner)) + source[start:end] + "\nrun()"
-        return AppTest.from_string(script).run()
-
-    def test_select(self):
-        app = self.app()
+""" + source[start:end] + """
+    for name in ("bass", "bond"):
+        if st.button(name): _submit_learning_query(name, "illustrate")
+    turns = [s.chat_root_direct_answer] + [b["direct_answer"] for b in s.chat_branch_answers]
+    for i, turn in enumerate(turns):
+        if turn: _render_saved_choices(turn, str(i))
+run()
+"""
+        app = AppTest.from_string(script).run()
+        app.button[0].click().run()
         app.button[1].click().run()
-        self.assertEqual(app.session_state.result, ("Explain bass guitar", "illustrate", True))
-
-    def test_wrong_owner_and_cancel(self):
-        self.assertFalse(self.app("B").button)
-        app = self.app()
-        app.button[-1].click().run()
         self.assertFalse(app.exception)
-        self.assertNotIn("_ini_meaning_choice", app.session_state)
+        self.assertEqual(app.session_state.saved, ["bass", "bond"])
+        self.assertEqual(app.session_state.chat_root_direct_answer["prompt"], "bass")
+        self.assertEqual(app.session_state.chat_branch_answers[0]["direct_answer"]["prompt"], "bond")
+        app.button[3].click().run()
+        self.assertEqual(app.session_state.result, ("bass B", "illustrate"))

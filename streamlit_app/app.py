@@ -4465,7 +4465,6 @@ def _reset_new_chat_state() -> None:
     st.session_state.chat_branch_history = []
     st.session_state.chat_branch_answers = []
     st.session_state.chat_query_log = []
-    st.session_state.pop("_ini_meaning_choice", None)
     st.session_state.chat_pending_discussion_action = None
     st.session_state.chat_active_discussion = None
     st.session_state.chat_active_carm_context = None
@@ -7506,7 +7505,7 @@ def page_new_chat() -> None:
             {
                 "kind": "interrogate",
                 "topic": topic_text,
-                "prompt": (prompt_text or topic_text).strip(),
+                "prompt": (_submitted_text() or prompt_text or topic_text).strip(),
                 "hide_user_topic": hide_user_topic,
                 "interrogate": data,
                 "intro": intro,
@@ -8507,7 +8506,9 @@ def page_new_chat() -> None:
                 ):
                     st.markdown(no_knowledge_structure_notice(guidance_seed))
 
-                if is_meaning_check:
+                if payload_info.get("choice_rows"):
+                    _render_saved_choices(payload_info, response_card_key)
+                elif is_meaning_check:
                     meaning = render_clarification_choices(
                         response_prompt, response_card_key,
                         disabled=bool(st.session_state.get("_nc_generating") or st.session_state.get("_nc_pending_request")),
@@ -10169,7 +10170,7 @@ def page_new_chat() -> None:
             # Recording is independent of intent and response generation. A
             # greeting, typo, repeated message, or failed request remains part
             # of the user's permanent session record exactly as submitted.
-            if not internal_qm_action:
+            if not internal_qm_action and not _submitted_text():
                 _record_chat_query(display_topic_text, "interrogate")
             current_sid = _persist_new_chat_session(current_sid)
 
@@ -11050,6 +11051,7 @@ def page_new_chat() -> None:
                 st.session_state.chat["topic"] = semantic_topic_text
                 st.session_state.chat_study_mode_established = True
                 st.session_state.chat_root_topic = semantic_topic_text
+                data["submitted_text"] = _submitted_text() or display_topic_text
                 st.session_state.chat["interrogate"] = data
 
                 intro_topic = (
@@ -11106,7 +11108,8 @@ def page_new_chat() -> None:
             return
         try:
             current_sid = st.session_state.chat_active_id or st.session_state.chat_loaded_sid
-            _record_chat_query(topic_text, "illustrate")
+            if not _submitted_text():
+                _record_chat_query(topic_text, "illustrate")
             current_sid = _persist_new_chat_session(current_sid)
 
             if current_sid and st.session_state.chat_loaded_sid == current_sid and _session_has_existing_root():
@@ -11239,14 +11242,13 @@ def page_new_chat() -> None:
                 return response.json()
             subject = recognised_subject(prompt, assess_field)
         if offer_subject_choice and subject:
-            st.session_state._ini_subject_choice = {
-                "subject": subject, "prompt": prompt,
-                "owner": st.session_state.visitor_id,
-                "chat": st.session_state.chat_active_id,
-            }
-            st.session_state.nc_started = True
-            _advance_new_chat_composer()
-            st.rerun()
+            _save_chat_choices(prompt, action, f"How would you like to explore {subject}?", [
+                dict(action="overview", title="Quick overview", icon="explore", query=prompt,
+                     description="The key ideas, with a clear starting point."),
+                dict(action="study", title="Study as a subject", icon="route",
+                     query=f"Teach me {subject} as a subject",
+                     description="A structured learning path, guided by questions."),
+            ])
 
         st.session_state.pop("_ini_subject_choice", None)
 
@@ -11306,6 +11308,7 @@ def page_new_chat() -> None:
         )
 
         st.session_state._nc_pending_request = {
+            "submitted_text": submitted_text,
             "prompt": prompt,
             "action": action,
             "ts": now_label(),
@@ -11637,7 +11640,7 @@ def page_new_chat() -> None:
         st.rerun()
 
     def _render_pending_new_chat_continuation(pending: Dict[str, Any]) -> None:
-        pending_prompt = (pending.get("prompt") or "").strip()
+        pending_prompt = (pending.get("submitted_text") or pending.get("prompt") or "").strip()
         pending_ts = (pending.get("ts") or "").strip()
         if not pending_prompt:
             return
@@ -13802,13 +13805,56 @@ def page_new_chat() -> None:
             unsafe_allow_html=True,
         )
 
+    submitted_text = ""
+
+    def _submitted_text():
+        pending = st.session_state.get("_nc_pending_request") or {}
+        return pending.get("submitted_text") or submitted_text
+
+    def _save_chat_choices(prompt, action, question, rows):
+        original = submitted_text or prompt
+        if not submitted_text:
+            _record_chat_query(original, action)
+        turn = dict(prompt=original, text=question, ts=now_label(),
+                    intent="abbreviation_clarification", response_mode="conversation",
+                    suppress_profile=True, show_followups=False, choice_rows=rows,
+                    choice_action=action)
+        if _session_has_existing_timeline():
+            _append_nc_message(original, turn)
+        else:
+            st.session_state.chat["topic"] = original
+            st.session_state.chat_root_topic = original
+            st.session_state.chat_direct_answer = turn
+            st.session_state.chat_root_direct_answer = turn
+        st.session_state.nc_started = True
+        _persist_new_chat_session()
+        _advance_new_chat_composer()
+        st.rerun()
+
+    def _render_saved_choices(turn, key):
+        selected = render_trail_rows(
+            turn["choice_rows"], "choices-" + key, heading="",
+            disabled=bool(st.session_state.get("_nc_generating") or st.session_state.get("_nc_pending_request")),
+        )
+        if selected:
+            if selected["action"] == "overview":
+                _queue_new_chat_request(selected["query"], "interrogate", offer_subject_choice=False)
+            else:
+                _submit_learning_query(selected["query"], turn["choice_action"], chosen=True)
+
     def _submit_learning_query(prompt, action, *, chosen=False):
         """Resolve before curriculum/subject routing, for both composers."""
+        nonlocal submitted_text
         prompt = prompt.strip()
         if not prompt:
             return
-        st.session_state.pop("_ini_meaning_choice", None)
         st.session_state.pop("_ini_subject_choice", None)
+        if not chosen:
+            _render_nc_user_bubble(prompt, now_label(), query_mode=action)
+            if action != "interrogate" or not qc_ui.learning_subject_candidate(prompt):
+                submitted_text = prompt
+                _record_chat_query(prompt, action)
+                _persist_new_chat_session()
         if not chosen and not _local_conversation_answer(
                 prompt, st.session_state.get("chat_user_profile") or {}):
             previous = ""
@@ -13825,16 +13871,13 @@ def page_new_chat() -> None:
                         previous = ""
                     elif isinstance(profile, dict) and profile.get("Subject"):
                         previous = str(profile["Subject"]) + " — " + previous
-            with st.spinner("Checking context…"):
-                choices = inspect_query(st.session_state.api_base, prompt, previous)
+            choices = inspect_query(st.session_state.api_base, prompt, previous)
             if len(choices) > 1:
-                st.session_state._ini_meaning_choice = {
-                    "owner": st.session_state.visitor_id, "chat": st.session_state.chat_active_id,
-                    "prompt": prompt, "action": action, "choices": choices,
-                }
-                st.session_state.nc_started = True
-                _advance_new_chat_composer()
-                st.rerun()
+                _save_chat_choices(prompt, action, "Which meaning did you have in mind?", [
+                    dict(action=str(i), title=item["label"], description="",
+                         icon="arrow_forward", query=item["query"])
+                    for i, item in enumerate(choices)
+                ])
             if choices:
                 prompt = choices[0]["query"]
         if not qc_ui.maybe_start_qc(
@@ -13929,27 +13972,6 @@ def page_new_chat() -> None:
         except Exception as e:
             st.error(f"Error auto-running chat FUQ: {e}")
 
-    meaning_choice = st.session_state.get("_ini_meaning_choice")
-    if meaning_choice:
-        if (meaning_choice["owner"] != st.session_state.visitor_id
-                or meaning_choice["chat"] != st.session_state.chat_active_id):
-            st.session_state.pop("_ini_meaning_choice", None)
-        else:
-            st.text(meaning_choice["prompt"])
-            rows = [dict(action=str(i), title=item["label"], description="",
-                         icon="arrow_forward", query=item["query"])
-                    for i, item in enumerate(meaning_choice["choices"])]
-            selected = render_trail_rows(rows, "disambiguate-" + meaning_choice["prompt"],
-                                         heading="Which meaning did you have in mind?")
-            if selected:
-                _submit_learning_query(selected["query"], meaning_choice["action"], chosen=True)
-            if st.button("Cancel", key="cancel_meaning_choice", type="tertiary"):
-                st.session_state.pop("_ini_meaning_choice", None)
-                if not _session_has_existing_timeline():
-                    st.session_state.nc_started = False
-                st.rerun()
-            _render_new_chat_bottom_uib()
-            return
 
     subject_choice = st.session_state.get("_ini_subject_choice")
     if isinstance(subject_choice, dict):
@@ -14151,7 +14173,7 @@ def page_new_chat() -> None:
         return
 
     if isinstance(pending_new_chat_request, dict) and not has_new_chat_content:
-        pending_prompt = (pending_new_chat_request.get("prompt") or "").strip()
+        pending_prompt = (pending_new_chat_request.get("submitted_text") or pending_new_chat_request.get("prompt") or "").strip()
         pending_ts = (pending_new_chat_request.get("ts") or "").strip()
         st.markdown(
             """
@@ -14238,7 +14260,7 @@ def page_new_chat() -> None:
 
                 if not item.get("hide_user_topic"):
                     _render_nc_user_bubble(
-                        topic,
+                        item.get("prompt") or topic,
                         ts,
                         query_mode="interrogate" if kind == "curriculum" else kind,
                     )
@@ -14390,7 +14412,7 @@ def page_new_chat() -> None:
 
                 if not item.get("hide_user_topic"):
                     _render_nc_user_bubble(
-                        topic,
+                        item.get("prompt") or topic,
                         ts,
                         query_mode="interrogate" if kind == "curriculum" else kind,
                     )
@@ -14535,7 +14557,7 @@ def page_new_chat() -> None:
     data = st.session_state.chat.get("interrogate")
     if isinstance(data, dict) and data.get("categories"):
         _render_nc_user_bubble(
-            st.session_state.chat_root_topic or st.session_state.chat.get("topic") or "",
+            data.get("submitted_text") or st.session_state.chat_root_topic or st.session_state.chat.get("topic") or "",
             st.session_state.chat_root_interrogate.get("ts", "") if isinstance(st.session_state.chat_root_interrogate, dict) else "",
         )
 
@@ -14877,7 +14899,7 @@ def page_new_chat() -> None:
 
                 if not item.get("hide_user_topic"):
                     _render_nc_user_bubble(
-                        topic,
+                        item.get("prompt") or topic,
                         ts,
                         query_mode="interrogate" if kind == "curriculum" else kind,
                     )
